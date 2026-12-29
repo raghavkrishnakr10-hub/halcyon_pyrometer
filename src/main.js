@@ -75,6 +75,11 @@ const MATCH_SEQUENCES = [
 
 let sequenceIndex = 0;
 
+const kilnZones = [
+  { id: "KILN ZONE A", x: 300, y: 440, r: 46, temp: 620, targetTemp: 520, status: "UNREGULATED" },
+  { id: "KILN ZONE B", x: 990, y: 468, r: 46, temp: 660, targetTemp: 520, status: "UNREGULATED" },
+];
+
 const matchState = {
   status: "idle", // "idle" | "success" | "fail"
   unlocked: false,
@@ -353,6 +358,30 @@ function update(dt) {
   }
   if (matchState.shakeTimer > 0) {
     matchState.shakeTimer = Math.max(0, matchState.shakeTimer - dt);
+  }
+
+  // Update kiln zone temperatures & regulation status based on pyrometer match state
+  for (let i = 0; i < kilnZones.length; i++) {
+    const zone = kilnZones[i];
+    if (matchState.unlocked) {
+      // Successful color match regulates both kiln zones toward optimal targetTemp
+      const diff = zone.targetTemp - zone.temp;
+      zone.temp += diff * Math.min(1, dt * 1.4);
+      if (Math.abs(diff) <= 12) {
+        zone.status = "REGULATED";
+      } else {
+        zone.status = "STABILIZING";
+      }
+    } else {
+      // Unmatched state lets kiln temperature drift upward toward overheat
+      const driftRate = i === 0 ? 14 : 18;
+      zone.temp = Math.min(920, zone.temp + driftRate * dt);
+      if (zone.temp >= 760) {
+        zone.status = "OVERHEAT";
+      } else {
+        zone.status = "UNREGULATED";
+      }
+    }
   }
 
   for (const mote of motes) {
@@ -773,27 +802,33 @@ function drawCrystalTufts() {
 }
 
 function drawKilnZones() {
-  const kilnZones = [
-    { x: 300, y: 440, r: 46, label: "KILN ZONE A" },
-    { x: 990, y: 468, r: 46, label: "KILN ZONE B" },
-  ];
+  const statusStyles = {
+    REGULATED: { color: "#4dffb5", tint: "rgba(77, 255, 181, 0.20)" },
+    STABILIZING: { color: "#4de8ff", tint: "rgba(77, 232, 255, 0.18)" },
+    UNREGULATED: { color: "#ffb454", tint: "rgba(255, 165, 65, 0.16)" },
+    OVERHEAT: { color: "#ff637d", tint: "rgba(255, 99, 125, 0.22)" },
+  };
 
   for (const zone of kilnZones) {
+    const style = statusStyles[zone.status];
+    const tempRatio = Math.max(0, Math.min(1, (zone.temp - 400) / 520));
+
     ctx.save();
     ctx.translate(zone.x, zone.y);
 
-    // Subtle warm thermal tint
+    // Thermal tint responding to regulation status
     const tint = ctx.createRadialGradient(0, 0, 8, 0, 0, zone.r);
-    tint.addColorStop(0, "rgba(255, 165, 65, 0.16)");
-    tint.addColorStop(1, "rgba(255, 140, 40, 0)");
+    tint.addColorStop(0, style.tint);
+    tint.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = tint;
     ctx.beginPath();
     ctx.arc(0, 0, zone.r, 0, Math.PI * 2);
     ctx.fill();
 
     // Dashed hexagonal boundary
-    ctx.strokeStyle = "rgba(255, 185, 95, 0.58)";
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = style.color;
+    ctx.globalAlpha = zone.status === "OVERHEAT" ? 0.65 + 0.35 * Math.sin(elapsedTime * 10) : 0.72;
+    ctx.lineWidth = zone.status === "REGULATED" ? 2.2 : 1.6;
     ctx.setLineDash([6, 5]);
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
@@ -806,13 +841,37 @@ function drawKilnZones() {
     ctx.closePath();
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
-    // Label
-    ctx.fillStyle = "rgba(255, 208, 140, 0.85)";
-    ctx.font = "600 10px system-ui, -apple-system, sans-serif";
+    // Temperature readout inside the kiln zone
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 13px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${Math.round(zone.temp)}°K`, 0, -4);
+
+    // Compact thermal gauge bar
+    const barW = 54;
+    const barH = 4;
+    ctx.fillStyle = "rgba(8, 16, 28, 0.75)";
+    ctx.beginPath();
+    ctx.roundRect(-barW / 2, 7, barW, barH, 2);
+    ctx.fill();
+
+    ctx.fillStyle = style.color;
+    ctx.beginPath();
+    ctx.roundRect(-barW / 2, 7, barW * tempRatio, barH, 2);
+    ctx.fill();
+
+    // Zone label & regulation status below
+    ctx.fillStyle = "rgba(235, 245, 255, 0.9)";
+    ctx.font = "600 9.5px system-ui, -apple-system, sans-serif";
     ctx.textBaseline = "top";
-    ctx.fillText(zone.label, 0, zone.r * 0.72 + 5);
+    ctx.fillText(zone.id, 0, zone.r * 0.72 + 4);
+
+    ctx.fillStyle = style.color;
+    ctx.font = "700 9.5px system-ui, -apple-system, sans-serif";
+    ctx.fillText(zone.status, 0, zone.r * 0.72 + 16);
 
     ctx.restore();
   }

@@ -1697,6 +1697,105 @@ function drawDualBatteryGauge() {
   ctx.restore();
 }
 
+function drawBottomTelemetryHud() {
+  const x = 294;
+  const y = LOGICAL_HEIGHT - 68;
+  const w = 528;
+  const h = 50;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(6, 11, 22, 0.72)";
+  ctx.strokeStyle = "rgba(120, 195, 235, 0.28)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  // Left half: Kiln temperatures
+  ctx.fillStyle = "rgba(140, 195, 230, 0.72)";
+  ctx.font = "700 9px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText("KILN TELEMETRY", x + 14, y + 7);
+
+  const kilnColor = (s) =>
+    s === "REGULATED" ? "#4dffb5" : s === "STABILIZING" ? "#4de8ff" : s === "OVERHEAT" ? "#ff637d" : "#ffb454";
+
+  for (let i = 0; i < kilnZones.length; i++) {
+    const z = kilnZones[i];
+    const kx = x + 14 + i * 108;
+    ctx.fillStyle = kilnColor(z.status);
+    ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+    ctx.fillText(`${i === 0 ? "A" : "B"}: ${Math.round(z.temp)}°K`, kx, y + 23);
+  }
+
+  // Divider
+  ctx.strokeStyle = "rgba(120, 195, 235, 0.22)";
+  ctx.beginPath();
+  ctx.moveTo(x + 236, y + 9);
+  ctx.lineTo(x + 236, y + h - 9);
+  ctx.stroke();
+
+  // Right half: Fragile core conditions
+  ctx.fillStyle = "rgba(140, 195, 230, 0.72)";
+  ctx.font = "700 9px system-ui, -apple-system, sans-serif";
+  ctx.fillText("CORE CONDITIONS", x + 250, y + 7);
+
+  const coreColor = (s) =>
+    s === "STABLE" ? "#4de8ff" : s === "WARNING" ? "#ffb454" : s === "CRITICAL" ? "#ff5c77" : "#a85a66";
+
+  for (let i = 0; i < fragileCores.length; i++) {
+    const c = fragileCores[i];
+    const cx = x + 250 + i * 88;
+    const col = coreColor(c.status);
+
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(cx + 4, y + 29, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+    ctx.fillStyle = "#e6f2ff";
+    ctx.fillText(`C${i + 1}`, cx + 12, y + 24);
+
+    ctx.fillStyle = col;
+    ctx.font = "600 9px system-ui, -apple-system, sans-serif";
+    ctx.fillText(c.melted ? "MELTED" : `${Math.round(c.temp)}°K`, cx + 30, y + 25);
+  }
+
+  ctx.restore();
+}
+
+function drawControlsHud() {
+  const x = 836;
+  const y = LOGICAL_HEIGHT - 68;
+  const w = LOGICAL_WIDTH - x - 22;
+  const h = 50;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(6, 11, 22, 0.72)";
+  ctx.strokeStyle = "rgba(120, 195, 235, 0.28)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "rgba(140, 195, 230, 0.72)";
+  ctx.font = "700 9px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText("CONTROLS", x + 12, y + 7);
+
+  ctx.fillStyle = "rgba(230, 242, 255, 0.88)";
+  ctx.font = "500 9.5px system-ui, -apple-system, sans-serif";
+  ctx.fillText("WASD/Arrows: Move  •  Shift: Dash  •  C: Color", x + 12, y + 21);
+  ctx.fillText("1/2 or Click: Node  •  M: Match  •  N: Next  •  R: Reset", x + 12, y + 34);
+
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
@@ -1713,6 +1812,8 @@ function render() {
   drawPlayer();
   drawHudTitle();
   drawDualBatteryGauge();
+  drawBottomTelemetryHud();
+  drawControlsHud();
 }
 
 function gameLoop(timestamp) {

@@ -154,17 +154,52 @@ function startLevelTransition(nextIndex) {
 }
 
 function resetLevelVariables() {
+  // Reset player position, velocity, and dash state
+  player.x = LOGICAL_WIDTH / 2;
+  player.y = 590;
+  player.vx = 0;
+  player.vy = 0;
+  player.facingAngle = -Math.PI / 2;
+  player.dashTimer = 0;
+  player.dashDeniedTimer = 0;
+
+  // Reset dual batteries and recovery cooldown
+  for (const bat of batteries) {
+    bat.charge = bat.max;
+  }
+  rechargeCooldown = 0;
+
+  // Reset pyrometer nodes
+  activeNodeIndex = 0;
+  pyrometerNodes[0].colorIndex = 0;
+  pyrometerNodes[1].colorIndex = 1;
+  for (const node of pyrometerNodes) {
+    node.level = 50;
+    node.pulseFlash = 0;
+    node.colorFlash = 0;
+    node.toastTimer = 0;
+  }
+
+  // Reset kiln temperatures & statuses
   kilnZones[0].temp = 620;
   kilnZones[0].status = "UNREGULATED";
   kilnZones[1].temp = 660;
   kilnZones[1].status = "UNREGULATED";
 
+  // Reset fragile cores
   fragileCores[0].temp = 470;
   fragileCores[1].temp = 485;
   fragileCores[2].temp = 495;
   for (const core of fragileCores) {
     core.status = "STABLE";
     core.melted = false;
+  }
+
+  // Reset level-specific moving moon-tide eddies
+  for (const e of level2Eddies) {
+    e.x = e.startX;
+    e.y = e.startY;
+    e.hitFlash = 0;
   }
 
   overheatRisk = 0;
@@ -175,6 +210,18 @@ function resetLevelVariables() {
   matchState.status = "idle";
   matchState.unlocked = false;
   matchState.feedbackTimer = 0;
+  matchState.shakeTimer = 0;
+}
+
+const RESTART_BTN = { x: LOGICAL_WIDTH - 284, y: 26, w: 76, h: 28 };
+
+function isRestartButtonHit(x, y) {
+  return (
+    x >= RESTART_BTN.x &&
+    x <= RESTART_BTN.x + RESTART_BTN.w &&
+    y >= RESTART_BTN.y &&
+    y <= RESTART_BTN.y + RESTART_BTN.h
+  );
 }
 
 function resetSystem() {
@@ -468,7 +515,7 @@ function bindEvents() {
     input.mouseX = pos.x;
     input.mouseY = pos.y;
 
-    let anyHover = getSwatchHit(pos.x, pos.y) !== -1;
+    let anyHover = getSwatchHit(pos.x, pos.y) !== -1 || isRestartButtonHit(pos.x, pos.y);
     for (const node of pyrometerNodes) {
       node.hovered = Math.hypot(pos.x - node.x, pos.y - (node.y - 6)) <= node.radius;
       if (node.hovered) anyHover = true;
@@ -495,6 +542,10 @@ function bindEvents() {
 
   canvas.addEventListener("click", (event) => {
     const pos = getLogicalMousePos(event);
+    if (isRestartButtonHit(pos.x, pos.y)) {
+      resetSystem();
+      return;
+    }
     if (tutorialOpen) {
       advanceTutorial();
       return;
@@ -1640,6 +1691,21 @@ function drawHudTitle() {
       bannerY + 17
     );
   }
+
+  // Clickable instant restart button in HUD
+  ctx.fillStyle = "rgba(255, 180, 84, 0.14)";
+  ctx.strokeStyle = "rgba(255, 180, 84, 0.65)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(RESTART_BTN.x, RESTART_BTN.y, RESTART_BTN.w, RESTART_BTN.h, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#ffd08a";
+  ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("↻ RESTART", RESTART_BTN.x + RESTART_BTN.w / 2, RESTART_BTN.y + RESTART_BTN.h / 2);
 
   // Right: active node status pill
   const activeNode = pyrometerNodes[activeNodeIndex];

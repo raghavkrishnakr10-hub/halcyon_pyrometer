@@ -8,6 +8,24 @@ const input = {
   keys: new Set(),
 };
 
+const player = {
+  x: LOGICAL_WIDTH / 2,
+  y: 590,
+  vx: 0,
+  vy: 0,
+  radius: 14,
+  speed: 260,
+  accel: 12,
+  facingAngle: -Math.PI / 2,
+};
+
+const PLAY_BOUNDS = {
+  minX: player.radius + 16,
+  maxX: LOGICAL_WIDTH - player.radius - 16,
+  minY: 78 + player.radius,
+  maxY: LOGICAL_HEIGHT - player.radius - 16,
+};
+
 const stars = Array.from({ length: 140 }, () => ({
   x: Math.random() * LOGICAL_WIDTH,
   y: Math.random() * 290,
@@ -58,12 +76,21 @@ function setupCanvas() {
 }
 
 function bindEvents() {
+  const preventKeys = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"]);
+
   window.addEventListener("keydown", (event) => {
+    if (preventKeys.has(event.code)) {
+      event.preventDefault();
+    }
     input.keys.add(event.code);
   });
 
   window.addEventListener("keyup", (event) => {
     input.keys.delete(event.code);
+  });
+
+  window.addEventListener("blur", () => {
+    input.keys.clear();
   });
 
   window.addEventListener("resize", setupCanvas);
@@ -74,6 +101,34 @@ let elapsedTime = 0;
 
 function update(dt) {
   elapsedTime += dt;
+
+  // Keyboard-based player movement (WASD + Arrow keys)
+  let moveX = 0;
+  let moveY = 0;
+  if (input.keys.has("ArrowLeft") || input.keys.has("KeyA")) moveX -= 1;
+  if (input.keys.has("ArrowRight") || input.keys.has("KeyD")) moveX += 1;
+  if (input.keys.has("ArrowUp") || input.keys.has("KeyW")) moveY -= 1;
+  if (input.keys.has("ArrowDown") || input.keys.has("KeyS")) moveY += 1;
+
+  if (moveX !== 0 || moveY !== 0) {
+    const length = Math.hypot(moveX, moveY);
+    moveX /= length;
+    moveY /= length;
+    player.facingAngle = Math.atan2(moveY, moveX);
+  }
+
+  const targetVx = moveX * player.speed;
+  const targetVy = moveY * player.speed;
+  const blend = 1 - Math.exp(-player.accel * dt);
+  player.vx += (targetVx - player.vx) * blend;
+  player.vy += (targetVy - player.vy) * blend;
+
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
+  // Keep player inside canvas / gameplay boundaries
+  player.x = Math.max(PLAY_BOUNDS.minX, Math.min(PLAY_BOUNDS.maxX, player.x));
+  player.y = Math.max(PLAY_BOUNDS.minY, Math.min(PLAY_BOUNDS.maxY, player.y));
 
   for (const mote of motes) {
     mote.x += mote.speedX * dt;
@@ -777,6 +832,64 @@ function drawHudTitle() {
   ctx.fillText("SYS READY", LOGICAL_WIDTH - 88, 40);
 }
 
+function drawPlayer() {
+  const speedRatio = Math.min(Math.hypot(player.vx, player.vy) / player.speed, 1);
+  const bob = Math.sin(elapsedTime * 5) * 2.5;
+
+  ctx.save();
+  ctx.translate(player.x, player.y + bob);
+
+  // Hover shadow
+  ctx.fillStyle = "rgba(4, 10, 20, 0.55)";
+  ctx.beginPath();
+  ctx.ellipse(0, 16 - bob, 13, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Soft thruster aura
+  const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 24 + speedRatio * 8);
+  aura.addColorStop(0, "rgba(110, 235, 255, 0.35)");
+  aura.addColorStop(1, "rgba(110, 235, 255, 0)");
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(0, 0, 24 + speedRatio * 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Directional body
+  ctx.rotate(player.facingAngle + Math.PI / 2);
+
+  // Thruster flame when moving
+  if (speedRatio > 0.08) {
+    ctx.fillStyle = "rgba(95, 240, 255, 0.78)";
+    ctx.beginPath();
+    ctx.moveTo(-5, 11);
+    ctx.lineTo(0, 16 + speedRatio * 10);
+    ctx.lineTo(5, 11);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Probe hull
+  ctx.fillStyle = "#e6f2ff";
+  ctx.strokeStyle = "#3dd9f5";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -player.radius);
+  ctx.lineTo(player.radius * 0.85, player.radius * 0.75);
+  ctx.lineTo(0, player.radius * 0.35);
+  ctx.lineTo(-player.radius * 0.85, player.radius * 0.75);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cockpit core
+  ctx.fillStyle = "#172a40";
+  ctx.beginPath();
+  ctx.arc(0, -1, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
@@ -790,6 +903,7 @@ function render() {
   drawFragileCoreSockets();
   drawPyrometerNodes();
   drawCrystalTufts();
+  drawPlayer();
   drawHudTitle();
 }
 

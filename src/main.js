@@ -160,6 +160,24 @@ function advanceMatchSequence() {
   matchState.feedbackTimer = 0;
 }
 
+const batteries = [
+  { id: "BAT 1", charge: 100, max: 100, rechargeRate: 16 },
+  { id: "BAT 2", charge: 100, max: 100, rechargeRate: 16 },
+];
+
+const DASH_COST = 100;
+
+function hasDashCharge() {
+  return batteries.some((b) => b.charge >= DASH_COST);
+}
+
+function consumeDashBattery() {
+  const ready = batteries.find((b) => b.charge >= DASH_COST);
+  if (!ready) return false;
+  ready.charge = Math.max(0, ready.charge - DASH_COST);
+  return true;
+}
+
 const player = {
   x: LOGICAL_WIDTH / 2,
   y: 590,
@@ -375,6 +393,13 @@ function update(dt) {
   // Keep player inside canvas / gameplay boundaries
   player.x = Math.max(PLAY_BOUNDS.minX, Math.min(PLAY_BOUNDS.maxX, player.x));
   player.y = Math.max(PLAY_BOUNDS.minY, Math.min(PLAY_BOUNDS.maxY, player.y));
+
+  // Recharge dual battery cells steadily for high-speed dashes
+  for (const bat of batteries) {
+    if (bat.charge < bat.max) {
+      bat.charge = Math.min(bat.max, bat.charge + bat.rechargeRate * dt);
+    }
+  }
 
   for (const node of pyrometerNodes) {
     if (node.pulseFlash > 0) {
@@ -1531,6 +1556,72 @@ function drawPlayer() {
   ctx.restore();
 }
 
+function drawDualBatteryGauge() {
+  const x = 22;
+  const y = LOGICAL_HEIGHT - 68;
+  const w = 258;
+  const h = 50;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(6, 11, 22, 0.72)";
+  ctx.strokeStyle = "rgba(120, 195, 235, 0.28)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  // Header label
+  ctx.fillStyle = hasDashCharge() ? "#6ff5e0" : "rgba(255, 180, 84, 0.85)";
+  ctx.font = "700 9.5px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText(hasDashCharge() ? "⚡ DASH CELLS • READY" : "⚡ DASH CELLS • CHARGING", x + 12, y + 7);
+
+  // Two separate battery bars
+  const barW = 110;
+  const barH = 12;
+  const barY = y + 25;
+
+  for (let i = 0; i < batteries.length; i++) {
+    const bat = batteries[i];
+    const ratio = bat.charge / bat.max;
+    const bx = x + 12 + i * (barW + 14);
+    const fillColor =
+      ratio >= 0.6 ? "#4dffb5" : ratio >= 0.25 ? "#ffb454" : "#ff637d";
+
+    // Battery body outline
+    ctx.fillStyle = "rgba(10, 18, 30, 0.9)";
+    ctx.strokeStyle = "rgba(180, 215, 240, 0.42)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(bx, barY, barW, barH, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Terminal nub
+    ctx.fillStyle = "rgba(180, 215, 240, 0.55)";
+    ctx.fillRect(bx + barW + 1, barY + 3, 2.5, barH - 6);
+
+    // Charge fill
+    if (ratio > 0) {
+      ctx.fillStyle = fillColor;
+      ctx.beginPath();
+      ctx.roundRect(bx + 2, barY + 2, Math.max(0, (barW - 4) * ratio), barH - 4, 2);
+      ctx.fill();
+    }
+
+    // Percentage label inside bar
+    ctx.fillStyle = ratio > 0.45 ? "#061018" : "rgba(235, 245, 255, 0.9)";
+    ctx.font = "700 8.5px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${bat.id}: ${Math.round(bat.charge)}%`, bx + barW / 2, barY + barH / 2 + 0.5);
+  }
+
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
@@ -1546,6 +1637,7 @@ function render() {
   drawCrystalTufts();
   drawPlayer();
   drawHudTitle();
+  drawDualBatteryGauge();
 }
 
 function gameLoop(timestamp) {

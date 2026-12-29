@@ -492,16 +492,289 @@ function drawCrystalTufts() {
   }
 }
 
+function drawKilnZones() {
+  const kilnZones = [
+    { x: 300, y: 440, r: 46, label: "KILN ZONE A" },
+    { x: 990, y: 468, r: 46, label: "KILN ZONE B" },
+  ];
+
+  for (const zone of kilnZones) {
+    ctx.save();
+    ctx.translate(zone.x, zone.y);
+
+    // Subtle warm thermal tint
+    const tint = ctx.createRadialGradient(0, 0, 8, 0, 0, zone.r);
+    tint.addColorStop(0, "rgba(255, 165, 65, 0.16)");
+    tint.addColorStop(1, "rgba(255, 140, 40, 0)");
+    ctx.fillStyle = tint;
+    ctx.beginPath();
+    ctx.arc(0, 0, zone.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dashed hexagonal boundary
+    ctx.strokeStyle = "rgba(255, 185, 95, 0.58)";
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const angle = (Math.PI / 3) * i - Math.PI / 6;
+      const px = Math.cos(angle) * zone.r;
+      const py = Math.sin(angle) * zone.r * 0.68;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Label
+    ctx.fillStyle = "rgba(255, 208, 140, 0.85)";
+    ctx.font = "600 10px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(zone.label, 0, zone.r * 0.72 + 5);
+
+    ctx.restore();
+  }
+}
+
+function drawConnectingElements() {
+  const pulsePos = (elapsedTime * 0.35) % 1;
+
+  // Secondary conduits to kiln zones
+  ctx.save();
+  ctx.strokeStyle = "rgba(110, 185, 225, 0.42)";
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
+
+  ctx.beginPath();
+  ctx.moveTo(355, 515);
+  ctx.quadraticCurveTo(320, 488, 300, 440);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(925, 515);
+  ctx.quadraticCurveTo(960, 498, 990, 468);
+  ctx.stroke();
+
+  // Primary thermal beam conduit between PYR-A and PYR-B
+  const grad = ctx.createLinearGradient(355, 515, 925, 515);
+  grad.addColorStop(0, "rgba(255, 168, 72, 0.78)");
+  grad.addColorStop(0.5, "rgba(110, 240, 255, 0.88)");
+  grad.addColorStop(1, "rgba(255, 168, 72, 0.78)");
+
+  // Outer glow
+  ctx.strokeStyle = "rgba(80, 225, 245, 0.2)";
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(355, 515);
+  ctx.quadraticCurveTo(640, 560, 925, 515);
+  ctx.stroke();
+
+  // Core line
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(355, 515);
+  ctx.quadraticCurveTo(640, 560, 925, 515);
+  ctx.stroke();
+
+  // Animated traveling pulse along quadratic bezier
+  const bx = (1 - pulsePos) ** 2 * 355 + 2 * (1 - pulsePos) * pulsePos * 640 + pulsePos ** 2 * 925;
+  const by = (1 - pulsePos) ** 2 * 515 + 2 * (1 - pulsePos) * pulsePos * 560 + pulsePos ** 2 * 515;
+  ctx.fillStyle = "#eaffff";
+  ctx.beginPath();
+  ctx.arc(bx, by, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const bx2 = (pulsePos) ** 2 * 355 + 2 * pulsePos * (1 - pulsePos) * 640 + (1 - pulsePos) ** 2 * 925;
+  const by2 = (pulsePos) ** 2 * 515 + 2 * pulsePos * (1 - pulsePos) * 560 + (1 - pulsePos) ** 2 * 515;
+  ctx.fillStyle = "rgba(255, 200, 120, 0.9)";
+  ctx.beginPath();
+  ctx.arc(bx2, by2, 3.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawFragileCoreSockets() {
+  const cores = [
+    { x: 510, y: 482, label: "CORE 1" },
+    { x: 640, y: 446, label: "CORE 2" },
+    { x: 770, y: 482, label: "CORE 3" },
+  ];
+
+  for (const core of cores) {
+    ctx.save();
+    ctx.translate(core.x, core.y);
+
+    // Subtle socket glow
+    const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 32);
+    glow.addColorStop(0, "rgba(135, 210, 255, 0.22)");
+    glow.addColorStop(1, "rgba(135, 210, 255, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 32, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dashed circular reservation ring
+    ctx.strokeStyle = "rgba(175, 225, 255, 0.65)";
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Inner diamond core indicator
+    ctx.fillStyle = "rgba(165, 235, 255, 0.25)";
+    ctx.strokeStyle = "rgba(210, 245, 255, 0.7)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(8, 0);
+    ctx.lineTo(0, 8);
+    ctx.lineTo(-8, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Label
+    ctx.fillStyle = "rgba(200, 235, 255, 0.85)";
+    ctx.font = "600 9.5px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(core.label, 0, 26);
+
+    ctx.restore();
+  }
+}
+
+function drawPyrometerNodes() {
+  const nodes = [
+    { x: 355, y: 515, label: "PYR-A", accent: "#ffb454" },
+    { x: 925, y: 515, label: "PYR-B", accent: "#4de8ff" },
+  ];
+
+  for (const node of nodes) {
+    ctx.save();
+    ctx.translate(node.x, node.y);
+
+    // Ground contact shadow
+    ctx.fillStyle = "rgba(5, 10, 18, 0.7)";
+    ctx.beginPath();
+    ctx.ellipse(0, 12, 34, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Plinth base
+    ctx.fillStyle = "#1b2838";
+    ctx.strokeStyle = "rgba(120, 180, 220, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 5, 30, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Outer node housing
+    ctx.fillStyle = "#26364a";
+    ctx.strokeStyle = node.accent;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, -6, 21, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rotating calibration ticks
+    ctx.save();
+    ctx.translate(0, -6);
+    ctx.rotate(elapsedTime * 0.45 * (node.label === "PYR-A" ? 1 : -1));
+    ctx.strokeStyle = "rgba(235, 245, 255, 0.45)";
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI / 2) * i;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 14, Math.sin(a) * 14);
+      ctx.lineTo(Math.cos(a) * 18, Math.sin(a) * 18);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Glowing thermal core
+    const pulse = 0.75 + 0.25 * Math.sin(elapsedTime * 3.2 + (node.label === "PYR-A" ? 0 : Math.PI));
+    ctx.fillStyle = node.accent;
+    ctx.globalAlpha = pulse;
+    ctx.beginPath();
+    ctx.arc(0, -6, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(0, -6, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Label
+    ctx.fillStyle = "rgba(235, 245, 255, 0.92)";
+    ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(node.label, 0, 24);
+
+    ctx.restore();
+  }
+}
+
 function drawHudTitle() {
-  ctx.fillStyle = "rgba(230, 242, 255, 0.85)";
-  ctx.font = "600 18px system-ui, -apple-system, sans-serif";
+  // Subtle reserved top HUD bar container
+  ctx.fillStyle = "rgba(6, 11, 22, 0.58)";
+  ctx.strokeStyle = "rgba(120, 195, 235, 0.22)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(18, 14, LOGICAL_WIDTH - 36, 52, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  // Left: title & sector
+  ctx.fillStyle = "rgba(230, 242, 255, 0.9)";
+  ctx.font = "600 17px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  ctx.fillText("HALCYON PYROMETER", 28, 22);
+  ctx.fillText("HALCYON PYROMETER", 34, 22);
 
-  ctx.fillStyle = "rgba(130, 215, 235, 0.65)";
-  ctx.font = "400 12px system-ui, -apple-system, sans-serif";
-  ctx.fillText("SHELTERED COVE • TIDEPOOL SECTOR", 28, 46);
+  ctx.fillStyle = "rgba(130, 215, 235, 0.68)";
+  ctx.font = "400 11px system-ui, -apple-system, sans-serif";
+  ctx.fillText("SHELTERED COVE • TIDEPOOL SECTOR", 34, 44);
+
+  // Center: reserved HUD metric slots
+  const metrics = [
+    { label: "TEMP", value: "--- °K", x: LOGICAL_WIDTH / 2 - 125 },
+    { label: "STABILITY", value: "--- %", x: LOGICAL_WIDTH / 2 },
+    { label: "CORES", value: "0 / 3", x: LOGICAL_WIDTH / 2 + 125 },
+  ];
+  for (const m of metrics) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(140, 195, 230, 0.62)";
+    ctx.font = "600 10px system-ui, -apple-system, sans-serif";
+    ctx.fillText(m.label, m.x, 23);
+
+    ctx.fillStyle = "rgba(232, 244, 255, 0.88)";
+    ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+    ctx.fillText(m.value, m.x, 38);
+  }
+
+  // Right: status pill
+  ctx.fillStyle = "rgba(45, 215, 195, 0.14)";
+  ctx.strokeStyle = "rgba(75, 235, 210, 0.45)";
+  ctx.beginPath();
+  ctx.roundRect(LOGICAL_WIDTH - 142, 26, 108, 28, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#6ff5e0";
+  ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("SYS READY", LOGICAL_WIDTH - 88, 40);
 }
 
 function render() {
@@ -512,6 +785,10 @@ function render() {
   drawSurroundingStructures();
   drawTidepools();
   drawSteppingStones();
+  drawKilnZones();
+  drawConnectingElements();
+  drawFragileCoreSockets();
+  drawPyrometerNodes();
   drawCrystalTufts();
   drawHudTitle();
 }

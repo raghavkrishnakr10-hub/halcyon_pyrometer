@@ -96,6 +96,32 @@ const LEVEL_1 = {
 
 let matchesCompleted = 0;
 let levelComplete = false;
+let tutorialOpen = true;
+let tutorialStep = 0;
+
+const TUTORIAL_STEPS = [
+  {
+    title: "STEP 1 / 3 • MOVEMENT & DASH",
+    body: "Move with WASD or Arrow Keys. Press Shift to perform a high-speed dash using one battery cell (BAT 1 / BAT 2). Batteries recharge automatically when you are not dashing.",
+  },
+  {
+    title: "STEP 2 / 3 • FILAMENT MATCHING",
+    body: "Select PYR-A or PYR-B (keys 1 / 2, Tab, or Click). Press C (or click the color swatches below the active node) to match the TARGET colors shown in the top HUD.",
+  },
+  {
+    title: "STEP 3 / 3 • KILN REGULATION",
+    body: "Press M (or Enter) to verify the match. Correct matches cool both Kiln Zones and keep all 3 Fragile Cores below 760°K. Complete 3 matches (press N for next) to clear Level 1!",
+  },
+];
+
+function advanceTutorial() {
+  if (!tutorialOpen) return;
+  if (tutorialStep < TUTORIAL_STEPS.length - 1) {
+    tutorialStep += 1;
+  } else {
+    tutorialOpen = false;
+  }
+}
 
 let overheatRisk = 0;
 
@@ -327,7 +353,19 @@ function bindEvents() {
     }
 
     if (!event.repeat) {
-      if (event.code === "Digit1") {
+      if (tutorialOpen) {
+        if (event.code === "Enter" || event.code === "Space") {
+          advanceTutorial();
+        } else if (event.code === "Escape") {
+          tutorialOpen = false;
+        }
+        return;
+      }
+
+      if (event.code === "KeyH") {
+        tutorialOpen = true;
+        tutorialStep = 0;
+      } else if (event.code === "Digit1") {
         activeNodeIndex = 0;
         pyrometerNodes[0].pulseFlash = 0.6;
       } else if (event.code === "Digit2") {
@@ -403,6 +441,10 @@ function bindEvents() {
 
   canvas.addEventListener("click", (event) => {
     const pos = getLogicalMousePos(event);
+    if (tutorialOpen) {
+      advanceTutorial();
+      return;
+    }
     const swatchIndex = getSwatchHit(pos.x, pos.y);
     if (swatchIndex !== -1) {
       setNodeColor(activeNodeIndex, swatchIndex);
@@ -493,6 +535,11 @@ function update(dt) {
   }
   if (matchState.shakeTimer > 0) {
     matchState.shakeTimer = Math.max(0, matchState.shakeTimer - dt);
+  }
+
+  // Don't drift kiln temperatures while the player is reading the beginner guide
+  if (tutorialOpen) {
+    return;
   }
 
   // Update kiln zone temperatures & regulation status based on pyrometer match state
@@ -1836,6 +1883,80 @@ function drawControlsHud() {
   ctx.restore();
 }
 
+function drawTutorialOverlay() {
+  if (!tutorialOpen) return;
+
+  const step = TUTORIAL_STEPS[tutorialStep];
+  const cardW = 540;
+  const cardH = 178;
+  const x = (LOGICAL_WIDTH - cardW) / 2;
+  const y = 175;
+
+  ctx.save();
+
+  // Dim backdrop slightly for readability
+  ctx.fillStyle = "rgba(4, 8, 16, 0.52)";
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  // Card
+  ctx.fillStyle = "rgba(8, 16, 30, 0.94)";
+  ctx.strokeStyle = "#4de8ff";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(x, y, cardW, cardH, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  // Step title
+  ctx.fillStyle = "#6ff5e0";
+  ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillText(step.title, LOGICAL_WIDTH / 2, y + 20);
+
+  // Wrapped body copy
+  ctx.fillStyle = "rgba(232, 244, 255, 0.92)";
+  ctx.font = "400 13.5px system-ui, -apple-system, sans-serif";
+  const words = step.body.split(" ");
+  let line = "";
+  let lineY = y + 54;
+  const maxWidth = cardW - 56;
+  for (const word of words) {
+    const testLine = line ? `${line} ${word}` : word;
+    if (ctx.measureText(testLine).width > maxWidth) {
+      ctx.fillText(line, LOGICAL_WIDTH / 2, lineY);
+      line = word;
+      lineY += 22;
+    } else {
+      line = testLine;
+    }
+  }
+  if (line) {
+    ctx.fillText(line, LOGICAL_WIDTH / 2, lineY);
+  }
+
+  // Step indicator dots
+  const dotY = y + cardH - 50;
+  for (let i = 0; i < TUTORIAL_STEPS.length; i++) {
+    const dx = LOGICAL_WIDTH / 2 + (i - 1) * 18;
+    ctx.fillStyle = i === tutorialStep ? "#4de8ff" : "rgba(140, 190, 220, 0.3)";
+    ctx.beginPath();
+    ctx.arc(dx, dotY, i === tutorialStep ? 4.5 : 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Action prompt
+  ctx.fillStyle = "#ffb454";
+  ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
+  const actionLabel =
+    tutorialStep < TUTORIAL_STEPS.length - 1
+      ? "CLICK OR PRESS ENTER FOR NEXT STEP →"
+      : "CLICK OR PRESS ENTER TO BEGIN LEVEL 1";
+  ctx.fillText(actionLabel, LOGICAL_WIDTH / 2, y + cardH - 28);
+
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
@@ -1854,6 +1975,7 @@ function render() {
   drawDualBatteryGauge();
   drawBottomTelemetryHud();
   drawControlsHud();
+  drawTutorialOverlay();
 }
 
 function gameLoop(timestamp) {

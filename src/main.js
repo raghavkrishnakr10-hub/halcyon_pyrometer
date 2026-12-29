@@ -96,6 +96,7 @@ const LEVEL_1 = {
 
 let matchesCompleted = 0;
 let levelComplete = false;
+let gameOutcome = null; // null | "win" | "lose"
 let tutorialOpen = true;
 let tutorialStep = 0;
 
@@ -142,6 +143,7 @@ function resetSystem() {
   overheatRisk = 0;
   matchesCompleted = 0;
   levelComplete = false;
+  gameOutcome = null;
   sequenceIndex = 0;
   matchState.status = "idle";
   matchState.unlocked = false;
@@ -193,10 +195,12 @@ function checkFilamentMatch() {
 }
 
 function advanceMatchSequence() {
-  if (!matchState.unlocked || levelComplete) return;
+  if (!matchState.unlocked || gameOutcome !== null) return;
   matchesCompleted += 1;
-  if (matchesCompleted >= LEVEL_1.targetMatchesToClear) {
+  const allCoresIntact = fragileCores.every((c) => !c.melted);
+  if (matchesCompleted >= LEVEL_1.targetMatchesToClear && allCoresIntact) {
     levelComplete = true;
+    gameOutcome = "win";
     return;
   }
   sequenceIndex = (sequenceIndex + 1) % MATCH_SEQUENCES.length;
@@ -537,8 +541,8 @@ function update(dt) {
     matchState.shakeTimer = Math.max(0, matchState.shakeTimer - dt);
   }
 
-  // Don't drift kiln temperatures while the player is reading the beginner guide
-  if (tutorialOpen) {
+  // Don't drift kiln temperatures while reading the guide or after win/lose
+  if (tutorialOpen || gameOutcome !== null) {
     return;
   }
 
@@ -586,6 +590,7 @@ function update(dt) {
     if (core.temp > core.meltThreshold) {
       core.melted = true;
       core.status = "MELTED";
+      gameOutcome = "lose";
     } else if (core.temp >= core.meltThreshold - 25) {
       core.status = "CRITICAL";
     } else if (core.temp >= core.warnTemp) {
@@ -1957,6 +1962,61 @@ function drawTutorialOverlay() {
   ctx.restore();
 }
 
+function drawOutcomeOverlay() {
+  if (gameOutcome === null) return;
+
+  const isWin = gameOutcome === "win";
+  const cardW = 500;
+  const cardH = 166;
+  const x = (LOGICAL_WIDTH - cardW) / 2;
+  const y = 210;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(4, 8, 16, 0.62)";
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  ctx.fillStyle = isWin ? "rgba(10, 42, 36, 0.95)" : "rgba(48, 14, 22, 0.95)";
+  ctx.strokeStyle = isWin ? "#4dffb5" : "#ff637d";
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.roundRect(x, y, cardW, cardH, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+
+  ctx.fillStyle = isWin ? "#9effd6" : "#ff9fb0";
+  ctx.font = "700 20px system-ui, -apple-system, sans-serif";
+  ctx.fillText(
+    isWin ? "LEVEL 1 COMPLETE" : "CORE MELTED — LEVEL FAILED",
+    LOGICAL_WIDTH / 2,
+    y + 24
+  );
+
+  ctx.fillStyle = "rgba(235, 245, 255, 0.9)";
+  ctx.font = "400 13.5px system-ui, -apple-system, sans-serif";
+  ctx.fillText(
+    isWin
+      ? "Kiln zones regulated and all 3 fragile cores protected!"
+      : "A fragile core exceeded its 760°K melting threshold.",
+    LOGICAL_WIDTH / 2,
+    y + 62
+  );
+
+  ctx.fillStyle = isWin ? "#6ff5e0" : "#ffb454";
+  ctx.font = "700 12px system-ui, -apple-system, sans-serif";
+  ctx.fillText(
+    isWin
+      ? "PRESS R TO RESTART  •  PRESS N TO CONTINUE"
+      : "PRESS R TO RESTART LEVEL 1",
+    LOGICAL_WIDTH / 2,
+    y + 112
+  );
+
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
@@ -1976,6 +2036,7 @@ function render() {
   drawBottomTelemetryHud();
   drawControlsHud();
   drawTutorialOverlay();
+  drawOutcomeOverlay();
 }
 
 function gameLoop(timestamp) {

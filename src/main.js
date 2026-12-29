@@ -81,10 +81,32 @@ const kilnZones = [
 ];
 
 const fragileCores = [
-  { id: "CORE 1", x: 510, y: 482, temp: 470, warnTemp: 640, meltThreshold: 760, status: "STABLE", kilnLink: 0 },
-  { id: "CORE 2", x: 640, y: 446, temp: 485, warnTemp: 640, meltThreshold: 760, status: "STABLE", kilnLink: -1 },
-  { id: "CORE 3", x: 770, y: 482, temp: 495, warnTemp: 640, meltThreshold: 760, status: "STABLE", kilnLink: 1 },
+  { id: "CORE 1", x: 510, y: 482, temp: 470, warnTemp: 640, meltThreshold: 760, status: "STABLE", melted: false, kilnLink: 0 },
+  { id: "CORE 2", x: 640, y: 446, temp: 485, warnTemp: 640, meltThreshold: 760, status: "STABLE", melted: false, kilnLink: -1 },
+  { id: "CORE 3", x: 770, y: 482, temp: 495, warnTemp: 640, meltThreshold: 760, status: "STABLE", melted: false, kilnLink: 1 },
 ];
+
+let overheatRisk = 0;
+
+function resetSystem() {
+  kilnZones[0].temp = 620;
+  kilnZones[0].status = "UNREGULATED";
+  kilnZones[1].temp = 660;
+  kilnZones[1].status = "UNREGULATED";
+
+  fragileCores[0].temp = 470;
+  fragileCores[1].temp = 485;
+  fragileCores[2].temp = 495;
+  for (const core of fragileCores) {
+    core.status = "STABLE";
+    core.melted = false;
+  }
+
+  overheatRisk = 0;
+  matchState.status = "idle";
+  matchState.unlocked = false;
+  matchState.feedbackTimer = 0;
+}
 
 const matchState = {
   status: "idle", // "idle" | "success" | "fail"
@@ -113,6 +135,7 @@ function checkFilamentMatch() {
     matchState.status = "success";
     matchState.unlocked = true;
     matchState.feedbackTimer = 3.0;
+    overheatRisk = 0;
     pyrometerNodes[0].colorFlash = 1;
     pyrometerNodes[1].colorFlash = 1;
   } else {
@@ -120,6 +143,10 @@ function checkFilamentMatch() {
     matchState.unlocked = false;
     matchState.feedbackTimer = 2.0;
     matchState.shakeTimer = 0.35;
+    overheatRisk = Math.min(3, overheatRisk + 1);
+    for (const zone of kilnZones) {
+      zone.temp = Math.min(920, zone.temp + 55);
+    }
     if (pyrometerNodes[0].colorIndex !== target.aIndex) pyrometerNodes[0].pulseFlash = 0.9;
     if (pyrometerNodes[1].colorIndex !== target.bIndex) pyrometerNodes[1].pulseFlash = 0.9;
   }
@@ -239,6 +266,8 @@ function bindEvents() {
         checkFilamentMatch();
       } else if (event.code === "KeyN") {
         advanceMatchSequence();
+      } else if (event.code === "KeyR") {
+        resetSystem();
       } else if (event.code === "KeyE" || event.code === "Space") {
         // If player is close to a node, prioritize that node; otherwise use active node
         let targetIndex = activeNodeIndex;
@@ -379,8 +408,8 @@ function update(dt) {
         zone.status = "STABILIZING";
       }
     } else {
-      // Unmatched state lets kiln temperature drift upward toward overheat
-      const driftRate = i === 0 ? 14 : 18;
+      // Unmatched state lets kiln temperature drift upward; incorrect matches increase risk
+      const driftRate = (i === 0 ? 14 : 18) + overheatRisk * 10;
       zone.temp = Math.min(920, zone.temp + driftRate * dt);
       if (zone.temp >= 760) {
         zone.status = "OVERHEAT";
@@ -390,21 +419,27 @@ function update(dt) {
     }
   }
 
-  // Update fragile cores coupled to kiln zones (clamped to melting threshold)
+  // Update fragile cores coupled to kiln zones (cores melt when exceeding threshold)
   for (const core of fragileCores) {
+    if (core.melted) {
+      core.status = "MELTED";
+      continue;
+    }
+
     const linkedTemp =
       core.kilnLink === -1
         ? (kilnZones[0].temp + kilnZones[1].temp) * 0.5
         : kilnZones[core.kilnLink].temp;
 
     const targetCoreTemp = matchState.unlocked ? 460 : linkedTemp;
-    const rate = matchState.unlocked ? 1.15 : 0.48;
+    const rate = matchState.unlocked ? 1.15 : 0.48 + overheatRisk * 0.12;
     core.temp += (targetCoreTemp - core.temp) * Math.min(1, dt * rate);
+    core.temp = Math.max(400, core.temp);
 
-    // Strictly prevent exceeding melting threshold
-    core.temp = Math.max(400, Math.min(core.meltThreshold, core.temp));
-
-    if (core.temp >= core.meltThreshold - 15) {
+    if (core.temp > core.meltThreshold) {
+      core.melted = true;
+      core.status = "MELTED";
+    } else if (core.temp >= core.meltThreshold - 25) {
       core.status = "CRITICAL";
     } else if (core.temp >= core.warnTemp) {
       core.status = "WARNING";
@@ -975,6 +1010,7 @@ function drawFragileCoreSockets() {
     STABLE: { color: "#4de8ff", glow: "rgba(77, 232, 255, 0.25)" },
     WARNING: { color: "#ffb454", glow: "rgba(255, 180, 84, 0.30)" },
     CRITICAL: { color: "#ff5c77", glow: "rgba(255, 92, 119, 0.38)" },
+    MELTED: { color: "#8c4a55", glow: "rgba(180, 50, 70, 0.22)" },
   };
 
   // Subtle tether lines from kiln zones to connected cores
@@ -1041,15 +1077,19 @@ function drawFragileCoreSockets() {
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Overheat / Critical warning badge above core
+    // Overheat / Critical / Melted warning badge above core
     if (isUrgent) {
-      const warnY = -36 + Math.sin(elapsedTime * 8) * 2;
-      ctx.fillStyle = core.status === "CRITICAL" ? "#ff5c77" : "#ffb454";
+      const warnY = -36 + (core.melted ? 0 : Math.sin(elapsedTime * 8) * 2);
+      ctx.fillStyle = core.melted ? "#ff6b81" : core.status === "CRITICAL" ? "#ff5c77" : "#ffb454";
       ctx.font = "700 9px system-ui, -apple-system, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
       ctx.fillText(
-        core.status === "CRITICAL" ? "⚠ THRESHOLD!" : "⚠ OVERHEAT",
+        core.melted
+          ? "✕ MELTED (PRESS R)"
+          : core.status === "CRITICAL"
+            ? "⚠ THRESHOLD!"
+            : "⚠ OVERHEAT",
         0,
         warnY
       );

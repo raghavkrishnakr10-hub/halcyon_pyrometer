@@ -102,8 +102,8 @@ const LEVELS = [
     subtitle: "LEVEL 2 • MOON-TIDE EDDIES ACTIVE",
     moonTideEddiesEnabled: true,
     targetMatchesToClear: 4,
-    driftMultiplier: 1.35,
-    transitionNote: "Warning: Stronger thermal drift & receding moon-tide eddies ahead!",
+    driftMultiplier: 1.55,
+    transitionNote: "Warning: Faster kiln drift, tougher matches & moon-tide eddies!",
   },
 ];
 
@@ -589,6 +589,11 @@ function update(dt) {
         const pull = (1 - dist / effectR) * e.strength * dt;
         player.x += (-dy / dist) * pull;
         player.y += (dx / dist) * pull;
+        // Balanced movement restriction in swirl zone (dashing overrides drag)
+        if (player.dashTimer <= 0) {
+          player.vx *= 1 - Math.min(0.4, 2.2 * dt);
+          player.vy *= 1 - Math.min(0.4, 2.2 * dt);
+        }
       }
     }
   }

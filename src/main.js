@@ -6,7 +6,16 @@ const LOGICAL_HEIGHT = 720;
 
 const input = {
   keys: new Set(),
+  mouseX: 0,
+  mouseY: 0,
 };
+
+const pyrometerNodes = [
+  { id: "PYR-A", x: 355, y: 515, radius: 34, accent: "#ffb454", hovered: false, pulseFlash: 0, level: 50 },
+  { id: "PYR-B", x: 925, y: 515, radius: 34, accent: "#4de8ff", hovered: false, pulseFlash: 0, level: 50 },
+];
+
+let activeNodeIndex = 0;
 
 const player = {
   x: LOGICAL_WIDTH / 2,
@@ -75,13 +84,53 @@ function setupCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
+function getLogicalMousePos(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * LOGICAL_WIDTH,
+    y: ((event.clientY - rect.top) / rect.height) * LOGICAL_HEIGHT,
+  };
+}
+
+function interactWithNode(index) {
+  activeNodeIndex = index;
+  const node = pyrometerNodes[index];
+  node.pulseFlash = 1;
+  node.level = node.level >= 100 ? 25 : node.level + 25;
+}
+
 function bindEvents() {
-  const preventKeys = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"]);
+  const preventKeys = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"]);
 
   window.addEventListener("keydown", (event) => {
     if (preventKeys.has(event.code)) {
       event.preventDefault();
     }
+
+    if (!event.repeat) {
+      if (event.code === "Digit1") {
+        activeNodeIndex = 0;
+        pyrometerNodes[0].pulseFlash = 0.6;
+      } else if (event.code === "Digit2") {
+        activeNodeIndex = 1;
+        pyrometerNodes[1].pulseFlash = 0.6;
+      } else if (event.code === "Tab") {
+        activeNodeIndex = (activeNodeIndex + 1) % pyrometerNodes.length;
+        pyrometerNodes[activeNodeIndex].pulseFlash = 0.6;
+      } else if (event.code === "KeyE" || event.code === "Space") {
+        // If player is close to a node, prioritize that node; otherwise use active node
+        let targetIndex = activeNodeIndex;
+        for (let i = 0; i < pyrometerNodes.length; i++) {
+          const n = pyrometerNodes[i];
+          if (Math.hypot(player.x - n.x, player.y - n.y) < 75) {
+            targetIndex = i;
+            break;
+          }
+        }
+        interactWithNode(targetIndex);
+      }
+    }
+
     input.keys.add(event.code);
   });
 
@@ -91,6 +140,35 @@ function bindEvents() {
 
   window.addEventListener("blur", () => {
     input.keys.clear();
+  });
+
+  canvas.addEventListener("mousemove", (event) => {
+    const pos = getLogicalMousePos(event);
+    input.mouseX = pos.x;
+    input.mouseY = pos.y;
+
+    let anyHover = false;
+    for (const node of pyrometerNodes) {
+      node.hovered = Math.hypot(pos.x - node.x, pos.y - (node.y - 6)) <= node.radius;
+      if (node.hovered) anyHover = true;
+    }
+    canvas.style.cursor = anyHover ? "pointer" : "default";
+  });
+
+  canvas.addEventListener("mouseleave", () => {
+    for (const node of pyrometerNodes) node.hovered = false;
+    canvas.style.cursor = "default";
+  });
+
+  canvas.addEventListener("click", (event) => {
+    const pos = getLogicalMousePos(event);
+    for (let i = 0; i < pyrometerNodes.length; i++) {
+      const node = pyrometerNodes[i];
+      if (Math.hypot(pos.x - node.x, pos.y - (node.y - 6)) <= node.radius) {
+        interactWithNode(i);
+        break;
+      }
+    }
   });
 
   window.addEventListener("resize", setupCanvas);
@@ -129,6 +207,12 @@ function update(dt) {
   // Keep player inside canvas / gameplay boundaries
   player.x = Math.max(PLAY_BOUNDS.minX, Math.min(PLAY_BOUNDS.maxX, player.x));
   player.y = Math.max(PLAY_BOUNDS.minY, Math.min(PLAY_BOUNDS.maxY, player.y));
+
+  for (const node of pyrometerNodes) {
+    if (node.pulseFlash > 0) {
+      node.pulseFlash = Math.max(0, node.pulseFlash - dt * 2.4);
+    }
+  }
 
   for (const mote of motes) {
     mote.x += mote.speedX * dt;
@@ -706,12 +790,10 @@ function drawFragileCoreSockets() {
 }
 
 function drawPyrometerNodes() {
-  const nodes = [
-    { x: 355, y: 515, label: "PYR-A", accent: "#ffb454" },
-    { x: 925, y: 515, label: "PYR-B", accent: "#4de8ff" },
-  ];
+  for (let i = 0; i < pyrometerNodes.length; i++) {
+    const node = pyrometerNodes[i];
+    const isActive = i === activeNodeIndex;
 
-  for (const node of nodes) {
     ctx.save();
     ctx.translate(node.x, node.y);
 
@@ -721,10 +803,35 @@ function drawPyrometerNodes() {
     ctx.ellipse(0, 12, 34, 15, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // Active / hover outer selection ring
+    if (isActive || node.hovered) {
+      const ringR = 32 + Math.sin(elapsedTime * 4) * 2.5 + node.pulseFlash * 10;
+      ctx.strokeStyle = isActive ? node.accent : "rgba(220, 240, 255, 0.55)";
+      ctx.lineWidth = isActive ? 2.2 : 1.5;
+      ctx.globalAlpha = isActive ? 0.85 : 0.6;
+      ctx.setLineDash(isActive ? [8, 5] : [4, 4]);
+      ctx.beginPath();
+      ctx.arc(0, -6, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+
+    // Interaction flash ring
+    if (node.pulseFlash > 0) {
+      ctx.strokeStyle = node.accent;
+      ctx.globalAlpha = node.pulseFlash * 0.85;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, -6, 22 + (1 - node.pulseFlash) * 28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
     // Plinth base
-    ctx.fillStyle = "#1b2838";
-    ctx.strokeStyle = "rgba(120, 180, 220, 0.35)";
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = isActive ? "#24364c" : "#1b2838";
+    ctx.strokeStyle = isActive ? node.accent : "rgba(120, 180, 220, 0.35)";
+    ctx.lineWidth = isActive ? 2 : 1.5;
     ctx.beginPath();
     ctx.ellipse(0, 5, 30, 13, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -733,20 +840,21 @@ function drawPyrometerNodes() {
     // Outer node housing
     ctx.fillStyle = "#26364a";
     ctx.strokeStyle = node.accent;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = isActive ? 2.8 : 2.0;
     ctx.beginPath();
     ctx.arc(0, -6, 21, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Rotating calibration ticks
+    // Rotating calibration ticks (faster when active)
     ctx.save();
     ctx.translate(0, -6);
-    ctx.rotate(elapsedTime * 0.45 * (node.label === "PYR-A" ? 1 : -1));
-    ctx.strokeStyle = "rgba(235, 245, 255, 0.45)";
-    ctx.lineWidth = 1.5;
-    for (let i = 0; i < 4; i++) {
-      const a = (Math.PI / 2) * i;
+    const spinSpeed = isActive ? 1.15 : 0.4;
+    ctx.rotate(elapsedTime * spinSpeed * (node.id === "PYR-A" ? 1 : -1));
+    ctx.strokeStyle = isActive ? "rgba(255, 255, 255, 0.78)" : "rgba(235, 245, 255, 0.45)";
+    ctx.lineWidth = 1.6;
+    for (let j = 0; j < 4; j++) {
+      const a = (Math.PI / 2) * j;
       ctx.beginPath();
       ctx.moveTo(Math.cos(a) * 14, Math.sin(a) * 14);
       ctx.lineTo(Math.cos(a) * 18, Math.sin(a) * 18);
@@ -754,12 +862,13 @@ function drawPyrometerNodes() {
     }
     ctx.restore();
 
-    // Glowing thermal core
-    const pulse = 0.75 + 0.25 * Math.sin(elapsedTime * 3.2 + (node.label === "PYR-A" ? 0 : Math.PI));
+    // Glowing thermal core scaled by level
+    const coreScale = 0.75 + (node.level / 100) * 0.4;
+    const pulse = 0.78 + 0.22 * Math.sin(elapsedTime * (isActive ? 5 : 3) + i * Math.PI);
     ctx.fillStyle = node.accent;
     ctx.globalAlpha = pulse;
     ctx.beginPath();
-    ctx.arc(0, -6, 8.5, 0, Math.PI * 2);
+    ctx.arc(0, -6, 8.5 * coreScale, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
 
@@ -768,12 +877,29 @@ function drawPyrometerNodes() {
     ctx.arc(0, -6, 3.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Label
-    ctx.fillStyle = "rgba(235, 245, 255, 0.92)";
+    // Active chevron marker above node
+    if (isActive) {
+      const bob = Math.sin(elapsedTime * 5) * 3;
+      ctx.fillStyle = node.accent;
+      ctx.beginPath();
+      ctx.moveTo(-6, -48 + bob);
+      ctx.lineTo(6, -48 + bob);
+      ctx.lineTo(0, -40 + bob);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.font = "700 9px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText("ACTIVE", 0, -51 + bob);
+    }
+
+    // Label & thermal output readout
+    ctx.fillStyle = isActive ? "#ffffff" : "rgba(235, 245, 255, 0.85)";
     ctx.font = "700 11px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    ctx.fillText(node.label, 0, 24);
+    ctx.fillText(`${node.id} • ${node.level}%`, 0, 24);
 
     ctx.restore();
   }
@@ -817,19 +943,20 @@ function drawHudTitle() {
     ctx.fillText(m.value, m.x, 38);
   }
 
-  // Right: status pill
+  // Right: active node status pill
+  const activeNode = pyrometerNodes[activeNodeIndex];
   ctx.fillStyle = "rgba(45, 215, 195, 0.14)";
-  ctx.strokeStyle = "rgba(75, 235, 210, 0.45)";
+  ctx.strokeStyle = activeNode.accent;
   ctx.beginPath();
-  ctx.roundRect(LOGICAL_WIDTH - 142, 26, 108, 28, 14);
+  ctx.roundRect(LOGICAL_WIDTH - 166, 24, 132, 32, 16);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = "#6ff5e0";
+  ctx.fillStyle = activeNode.accent;
   ctx.font = "600 11px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("SYS READY", LOGICAL_WIDTH - 88, 40);
+  ctx.fillText(`ACTIVE: ${activeNode.id}`, LOGICAL_WIDTH - 100, 40);
 }
 
 function drawPlayer() {

@@ -2061,59 +2061,179 @@ function drawTutorialOverlay() {
   ctx.restore();
 }
 
-function drawOutcomeOverlay() {
-  if (gameOutcome === null) return;
-
-  const isWin = gameOutcome === "win";
-  const cardW = 500;
-  const cardH = 166;
-  const x = (LOGICAL_WIDTH - cardW) / 2;
-  const y = 210;
+function drawVictoryScreen() {
+  const isFinalLevel = currentLevelIndex >= LEVELS.length - 1;
+  const level = getCurrentLevel();
+  const intactCores = fragileCores.filter((c) => !c.melted).length;
+  const pulse = 0.65 + 0.35 * Math.sin(elapsedTime * 3.5);
 
   ctx.save();
-  ctx.fillStyle = "rgba(4, 8, 16, 0.62)";
+  // Celebratory emerald/cyan vignette
+  const bgGrad = ctx.createRadialGradient(
+    LOGICAL_WIDTH / 2,
+    LOGICAL_HEIGHT / 2,
+    120,
+    LOGICAL_WIDTH / 2,
+    LOGICAL_HEIGHT / 2,
+    LOGICAL_WIDTH * 0.65
+  );
+  bgGrad.addColorStop(0, "rgba(12, 58, 48, 0.72)");
+  bgGrad.addColorStop(1, "rgba(4, 14, 22, 0.90)");
+  ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-  ctx.fillStyle = isWin ? "rgba(10, 42, 36, 0.95)" : "rgba(48, 14, 22, 0.95)";
-  ctx.strokeStyle = isWin ? "#4dffb5" : "#ff637d";
-  ctx.lineWidth = 2.2;
+  // Subtle floating celebratory sparkles
+  for (let i = 0; i < 18; i++) {
+    const sx = (i * 79 + elapsedTime * (22 + (i % 4) * 9)) % LOGICAL_WIDTH;
+    const sy = 160 + ((i * 53) % 380) + Math.sin(elapsedTime * 2 + i) * 18;
+    ctx.fillStyle = i % 2 === 0 ? "rgba(77, 255, 181, 0.65)" : "rgba(77, 232, 255, 0.65)";
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.2 + (i % 3), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const cardW = 540;
+  const cardH = 228;
+  const x = (LOGICAL_WIDTH - cardW) / 2;
+  const y = (LOGICAL_HEIGHT - cardH) / 2;
+
+  ctx.fillStyle = "rgba(8, 34, 30, 0.94)";
+  ctx.strokeStyle = `rgba(77, 255, 181, ${(0.7 + 0.3 * pulse).toFixed(3)})`;
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.roundRect(x, y, cardW, cardH, 14);
+  ctx.roundRect(x, y, cardW, cardH, 16);
   ctx.fill();
   ctx.stroke();
 
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
 
-  ctx.fillStyle = isWin ? "#9effd6" : "#ff9fb0";
-  ctx.font = "700 20px system-ui, -apple-system, sans-serif";
+  ctx.fillStyle = "#6ff5e0";
+  ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+  ctx.fillText(`SECTOR CLEARED • LEVEL ${level.number}`, LOGICAL_WIDTH / 2, y + 24);
+
+  ctx.fillStyle = "#b8ffe0";
+  ctx.font = "700 26px system-ui, -apple-system, sans-serif";
   ctx.fillText(
-    isWin ? "LEVEL 1 COMPLETE" : "CORE MELTED — LEVEL FAILED",
+    isFinalLevel ? "VICTORY — ALL SECTORS STABILIZED" : "VICTORY — LEVEL COMPLETE",
     LOGICAL_WIDTH / 2,
-    y + 24
+    y + 46
   );
 
-  ctx.fillStyle = "rgba(235, 245, 255, 0.9)";
+  ctx.fillStyle = "rgba(230, 248, 245, 0.9)";
   ctx.font = "400 13.5px system-ui, -apple-system, sans-serif";
   ctx.fillText(
-    isWin
-      ? "Kiln zones regulated and all 3 fragile cores protected!"
-      : "A fragile core exceeded its 760°K melting threshold.",
+    "Kiln zones regulated and fragile cores protected successfully!",
     LOGICAL_WIDTH / 2,
-    y + 62
+    y + 88
   );
 
-  ctx.fillStyle = isWin ? "#6ff5e0" : "#ffb454";
+  // Summary stats row
+  ctx.fillStyle = "rgba(18, 66, 56, 0.72)";
+  ctx.beginPath();
+  ctx.roundRect(x + 42, y + 122, cardW - 84, 42, 8);
+  ctx.fill();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+  ctx.fillText(
+    `MATCHES: ${matchesCompleted}/${level.targetMatchesToClear}    •    CORES INTACT: ${intactCores}/3    •    TOTAL: ${totalMatchesSolved}`,
+    LOGICAL_WIDTH / 2,
+    y + 137
+  );
+
+  ctx.fillStyle = "#ffb454";
   ctx.font = "700 12px system-ui, -apple-system, sans-serif";
   ctx.fillText(
-    isWin
-      ? "PRESS R TO RESTART  •  PRESS N TO CONTINUE"
-      : "PRESS R TO RESTART LEVEL 1",
+    isFinalLevel
+      ? "PRESS R TO PLAY AGAIN"
+      : "PRESS N TO ENTER LEVEL 2   •   PRESS R TO RESTART",
     LOGICAL_WIDTH / 2,
-    y + 112
+    y + 186
   );
 
   ctx.restore();
+}
+
+function drawDefeatScreen() {
+  const level = getCurrentLevel();
+  const meltedList = fragileCores.filter((c) => c.melted).map((c) => c.id).join(", ") || "CORE";
+  const pulse = 0.55 + 0.45 * Math.sin(elapsedTime * 5.0);
+
+  ctx.save();
+  // Pulsing crimson overheat vignette
+  const bgGrad = ctx.createRadialGradient(
+    LOGICAL_WIDTH / 2,
+    LOGICAL_HEIGHT / 2,
+    100,
+    LOGICAL_WIDTH / 2,
+    LOGICAL_HEIGHT / 2,
+    LOGICAL_WIDTH * 0.65
+  );
+  bgGrad.addColorStop(0, "rgba(38, 10, 18, 0.72)");
+  bgGrad.addColorStop(1, `rgba(92, 16, 28, ${(0.76 + 0.16 * pulse).toFixed(3)})`);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  const cardW = 540;
+  const cardH = 228;
+  const x = (LOGICAL_WIDTH - cardW) / 2;
+  const y = (LOGICAL_HEIGHT - cardH) / 2;
+
+  ctx.fillStyle = "rgba(42, 12, 20, 0.95)";
+  ctx.strokeStyle = `rgba(255, 99, 125, ${(0.68 + 0.32 * pulse).toFixed(3)})`;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(x, y, cardW, cardH, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+
+  ctx.fillStyle = "#ff8da1";
+  ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+  ctx.fillText(`CRITICAL FAILURE • LEVEL ${level.number}`, LOGICAL_WIDTH / 2, y + 24);
+
+  ctx.fillStyle = "#ffb5c1";
+  ctx.font = "700 26px system-ui, -apple-system, sans-serif";
+  ctx.fillText("DEFEAT — CORE MELTED", LOGICAL_WIDTH / 2, y + 46);
+
+  ctx.fillStyle = "rgba(255, 235, 238, 0.9)";
+  ctx.font = "400 13.5px system-ui, -apple-system, sans-serif";
+  ctx.fillText(
+    `${meltedList} exceeded the 760°K melting threshold.`,
+    LOGICAL_WIDTH / 2,
+    y + 88
+  );
+
+  // Summary stats row
+  ctx.fillStyle = "rgba(74, 22, 34, 0.78)";
+  ctx.beginPath();
+  ctx.roundRect(x + 42, y + 122, cardW - 84, 42, 8);
+  ctx.fill();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+  ctx.fillText(
+    `MATCHES: ${matchesCompleted}/${level.targetMatchesToClear}    •    OVERHEAT RISK: ${overheatRisk}/3    •    TOTAL: ${totalMatchesSolved}`,
+    LOGICAL_WIDTH / 2,
+    y + 137
+  );
+
+  ctx.fillStyle = "#ffb454";
+  ctx.font = "700 12px system-ui, -apple-system, sans-serif";
+  ctx.fillText("PRESS R TO RESTART", LOGICAL_WIDTH / 2, y + 186);
+
+  ctx.restore();
+}
+
+function drawOutcomeOverlay() {
+  if (gameOutcome === "win") {
+    drawVictoryScreen();
+  } else if (gameOutcome === "lose") {
+    drawDefeatScreen();
+  }
 }
 
 function drawTransitionOverlay() {

@@ -86,13 +86,34 @@ const fragileCores = [
   { id: "CORE 3", x: 770, y: 482, temp: 495, warnTemp: 640, meltThreshold: 760, status: "STABLE", melted: false, kilnLink: 1 },
 ];
 
-const LEVEL_1 = {
-  number: 1,
-  name: "SHELTERED COVE",
-  subtitle: "LEVEL 1 • CALM TIDEPOOL (NO EDDIES)",
-  moonTideEddiesEnabled: false,
-  targetMatchesToClear: 3,
-};
+const LEVELS = [
+  {
+    number: 1,
+    name: "SHELTERED COVE",
+    subtitle: "LEVEL 1 • CALM TIDEPOOL (NO EDDIES)",
+    moonTideEddiesEnabled: false,
+    targetMatchesToClear: 3,
+    driftMultiplier: 1.0,
+    transitionNote: "Learn filament matching, kiln regulation, and core protection.",
+  },
+  {
+    number: 2,
+    name: "RECEDING MOON-TIDE",
+    subtitle: "LEVEL 2 • MOON-TIDE EDDIES ACTIVE",
+    moonTideEddiesEnabled: true,
+    targetMatchesToClear: 4,
+    driftMultiplier: 1.35,
+    transitionNote: "Warning: Stronger thermal drift & receding moon-tide eddies ahead!",
+  },
+];
+
+let currentLevelIndex = 0;
+let totalMatchesSolved = 0;
+let transitionTimer = 0;
+
+function getCurrentLevel() {
+  return LEVELS[currentLevelIndex];
+}
 
 let matchesCompleted = 0;
 let levelComplete = false;
@@ -126,7 +147,13 @@ function advanceTutorial() {
 
 let overheatRisk = 0;
 
-function resetSystem() {
+function startLevelTransition(nextIndex) {
+  currentLevelIndex = nextIndex;
+  resetLevelVariables();
+  transitionTimer = 2.6;
+}
+
+function resetLevelVariables() {
   kilnZones[0].temp = 620;
   kilnZones[0].status = "UNREGULATED";
   kilnZones[1].temp = 660;
@@ -144,10 +171,17 @@ function resetSystem() {
   matchesCompleted = 0;
   levelComplete = false;
   gameOutcome = null;
-  sequenceIndex = 0;
+  sequenceIndex = currentLevelIndex % MATCH_SEQUENCES.length;
   matchState.status = "idle";
   matchState.unlocked = false;
   matchState.feedbackTimer = 0;
+}
+
+function resetSystem() {
+  currentLevelIndex = 0;
+  totalMatchesSolved = 0;
+  transitionTimer = 0;
+  resetLevelVariables();
 }
 
 const matchState = {
@@ -195,10 +229,20 @@ function checkFilamentMatch() {
 }
 
 function advanceMatchSequence() {
+  if (gameOutcome === "win") {
+    if (currentLevelIndex < LEVELS.length - 1) {
+      startLevelTransition(currentLevelIndex + 1);
+    } else {
+      resetSystem();
+    }
+    return;
+  }
   if (!matchState.unlocked || gameOutcome !== null) return;
   matchesCompleted += 1;
+  totalMatchesSolved += 1;
+  const level = getCurrentLevel();
   const allCoresIntact = fragileCores.every((c) => !c.melted);
-  if (matchesCompleted >= LEVEL_1.targetMatchesToClear && allCoresIntact) {
+  if (matchesCompleted >= level.targetMatchesToClear && allCoresIntact) {
     levelComplete = true;
     gameOutcome = "win";
     return;
@@ -539,6 +583,12 @@ function update(dt) {
   }
   if (matchState.shakeTimer > 0) {
     matchState.shakeTimer = Math.max(0, matchState.shakeTimer - dt);
+  }
+
+  // Handle level transition screen countdown
+  if (transitionTimer > 0) {
+    transitionTimer = Math.max(0, transitionTimer - dt);
+    return;
   }
 
   // Don't drift kiln temperatures while reading the guide or after win/lose
@@ -1465,8 +1515,9 @@ function drawHudTitle() {
 
   ctx.fillStyle = "rgba(130, 215, 235, 0.72)";
   ctx.font = "400 10.5px system-ui, -apple-system, sans-serif";
+  const level = getCurrentLevel();
   ctx.fillText(
-    `${LEVEL_1.subtitle}  •  MATCHES: ${matchesCompleted}/${LEVEL_1.targetMatchesToClear}`,
+    `${level.subtitle}  •  MATCHES: ${matchesCompleted}/${level.targetMatchesToClear}  •  TOTAL: ${totalMatchesSolved}`,
     34,
     44
   );
@@ -2017,6 +2068,39 @@ function drawOutcomeOverlay() {
   ctx.restore();
 }
 
+function drawTransitionOverlay() {
+  if (transitionTimer <= 0) return;
+
+  const level = getCurrentLevel();
+  const alpha = Math.min(1, transitionTimer / 0.5);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = "rgba(5, 10, 20, 0.88)";
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  ctx.fillStyle = "#4de8ff";
+  ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+  ctx.fillText(`ENTERING LEVEL ${level.number}`, LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 44);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 34px system-ui, -apple-system, sans-serif";
+  ctx.fillText(level.name, LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 6);
+
+  ctx.fillStyle = "#ffb454";
+  ctx.font = "500 14px system-ui, -apple-system, sans-serif";
+  ctx.fillText(level.transitionNote, LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 38);
+
+  ctx.fillStyle = "rgba(180, 220, 245, 0.72)";
+  ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+  ctx.fillText(`TOTAL MATCHES SOLVED: ${totalMatchesSolved}`, LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 72);
+
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
@@ -2037,6 +2121,7 @@ function render() {
   drawControlsHud();
   drawTutorialOverlay();
   drawOutcomeOverlay();
+  drawTransitionOverlay();
 }
 
 function gameLoop(timestamp) {

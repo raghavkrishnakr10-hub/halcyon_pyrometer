@@ -10,10 +10,51 @@ const input = {
   mouseY: 0,
 };
 
-const pyrometerNodes = [
-  { id: "PYR-A", x: 355, y: 515, radius: 34, accent: "#ffb454", hovered: false, pulseFlash: 0, level: 50 },
-  { id: "PYR-B", x: 925, y: 515, radius: 34, accent: "#4de8ff", hovered: false, pulseFlash: 0, level: 50 },
+const FILAMENT_COLORS = [
+  { name: "AMBER", hex: "#ffb454" },
+  { name: "CYAN", hex: "#4de8ff" },
+  { name: "EMERALD", hex: "#4dffb5" },
+  { name: "VIOLET", hex: "#c278ff" },
+  { name: "CRIMSON", hex: "#ff637d" },
 ];
+
+const pyrometerNodes = [
+  { id: "PYR-A", x: 355, y: 515, radius: 34, colorIndex: 0, hovered: false, pulseFlash: 0, colorFlash: 0, toastTimer: 0, level: 50 },
+  { id: "PYR-B", x: 925, y: 515, radius: 34, colorIndex: 1, hovered: false, pulseFlash: 0, colorFlash: 0, toastTimer: 0, level: 50 },
+];
+
+function getNodeColor(node) {
+  return FILAMENT_COLORS[node.colorIndex];
+}
+
+function cycleNodeColor(index, step = 1) {
+  activeNodeIndex = index;
+  const node = pyrometerNodes[index];
+  node.colorIndex = (node.colorIndex + step + FILAMENT_COLORS.length) % FILAMENT_COLORS.length;
+  node.colorFlash = 1;
+  node.toastTimer = 1.4;
+}
+
+function setNodeColor(index, colorIndex) {
+  activeNodeIndex = index;
+  const node = pyrometerNodes[index];
+  node.colorIndex = colorIndex;
+  node.colorFlash = 1;
+  node.toastTimer = 1.4;
+}
+
+function getSwatchHit(x, y) {
+  const node = pyrometerNodes[activeNodeIndex];
+  const startX = node.x - ((FILAMENT_COLORS.length - 1) * 16) / 2;
+  const swatchY = node.y + 49;
+  for (let i = 0; i < FILAMENT_COLORS.length; i++) {
+    const sx = startX + i * 16;
+    if (Math.hypot(x - sx, y - swatchY) <= 8) {
+      return i;
+    }
+  }
+  return -1;
+}
 
 let activeNodeIndex = 0;
 
@@ -117,6 +158,8 @@ function bindEvents() {
       } else if (event.code === "Tab") {
         activeNodeIndex = (activeNodeIndex + 1) % pyrometerNodes.length;
         pyrometerNodes[activeNodeIndex].pulseFlash = 0.6;
+      } else if (event.code === "KeyC") {
+        cycleNodeColor(activeNodeIndex, event.shiftKey ? -1 : 1);
       } else if (event.code === "KeyE" || event.code === "Space") {
         // If player is close to a node, prioritize that node; otherwise use active node
         let targetIndex = activeNodeIndex;
@@ -147,7 +190,7 @@ function bindEvents() {
     input.mouseX = pos.x;
     input.mouseY = pos.y;
 
-    let anyHover = false;
+    let anyHover = getSwatchHit(pos.x, pos.y) !== -1;
     for (const node of pyrometerNodes) {
       node.hovered = Math.hypot(pos.x - node.x, pos.y - (node.y - 6)) <= node.radius;
       if (node.hovered) anyHover = true;
@@ -160,8 +203,25 @@ function bindEvents() {
     canvas.style.cursor = "default";
   });
 
+  canvas.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    const pos = getLogicalMousePos(event);
+    for (let i = 0; i < pyrometerNodes.length; i++) {
+      const node = pyrometerNodes[i];
+      if (Math.hypot(pos.x - node.x, pos.y - (node.y - 6)) <= node.radius) {
+        cycleNodeColor(i, 1);
+        break;
+      }
+    }
+  });
+
   canvas.addEventListener("click", (event) => {
     const pos = getLogicalMousePos(event);
+    const swatchIndex = getSwatchHit(pos.x, pos.y);
+    if (swatchIndex !== -1) {
+      setNodeColor(activeNodeIndex, swatchIndex);
+      return;
+    }
     for (let i = 0; i < pyrometerNodes.length; i++) {
       const node = pyrometerNodes[i];
       if (Math.hypot(pos.x - node.x, pos.y - (node.y - 6)) <= node.radius) {
@@ -211,6 +271,12 @@ function update(dt) {
   for (const node of pyrometerNodes) {
     if (node.pulseFlash > 0) {
       node.pulseFlash = Math.max(0, node.pulseFlash - dt * 2.4);
+    }
+    if (node.colorFlash > 0) {
+      node.colorFlash = Math.max(0, node.colorFlash - dt * 2.0);
+    }
+    if (node.toastTimer > 0) {
+      node.toastTimer = Math.max(0, node.toastTimer - dt);
     }
   }
 
@@ -696,11 +762,13 @@ function drawConnectingElements() {
   ctx.quadraticCurveTo(960, 498, 990, 468);
   ctx.stroke();
 
-  // Primary thermal beam conduit between PYR-A and PYR-B
+  // Primary thermal beam conduit between PYR-A and PYR-B (blends filament colors)
+  const colorA = getNodeColor(pyrometerNodes[0]).hex;
+  const colorB = getNodeColor(pyrometerNodes[1]).hex;
   const grad = ctx.createLinearGradient(355, 515, 925, 515);
-  grad.addColorStop(0, "rgba(255, 168, 72, 0.78)");
-  grad.addColorStop(0.5, "rgba(110, 240, 255, 0.88)");
-  grad.addColorStop(1, "rgba(255, 168, 72, 0.78)");
+  grad.addColorStop(0, colorA);
+  grad.addColorStop(0.5, "#e8fbff");
+  grad.addColorStop(1, colorB);
 
   // Outer glow
   ctx.strokeStyle = "rgba(80, 225, 245, 0.2)";
@@ -793,6 +861,7 @@ function drawPyrometerNodes() {
   for (let i = 0; i < pyrometerNodes.length; i++) {
     const node = pyrometerNodes[i];
     const isActive = i === activeNodeIndex;
+    const filament = getNodeColor(node);
 
     ctx.save();
     ctx.translate(node.x, node.y);
@@ -806,7 +875,7 @@ function drawPyrometerNodes() {
     // Active / hover outer selection ring
     if (isActive || node.hovered) {
       const ringR = 32 + Math.sin(elapsedTime * 4) * 2.5 + node.pulseFlash * 10;
-      ctx.strokeStyle = isActive ? node.accent : "rgba(220, 240, 255, 0.55)";
+      ctx.strokeStyle = isActive ? filament.hex : "rgba(220, 240, 255, 0.55)";
       ctx.lineWidth = isActive ? 2.2 : 1.5;
       ctx.globalAlpha = isActive ? 0.85 : 0.6;
       ctx.setLineDash(isActive ? [8, 5] : [4, 4]);
@@ -817,20 +886,21 @@ function drawPyrometerNodes() {
       ctx.globalAlpha = 1;
     }
 
-    // Interaction flash ring
-    if (node.pulseFlash > 0) {
-      ctx.strokeStyle = node.accent;
-      ctx.globalAlpha = node.pulseFlash * 0.85;
-      ctx.lineWidth = 3;
+    // Interaction or color-change shockwave ring
+    const flash = Math.max(node.pulseFlash, node.colorFlash);
+    if (flash > 0) {
+      ctx.strokeStyle = filament.hex;
+      ctx.globalAlpha = flash * 0.9;
+      ctx.lineWidth = node.colorFlash > 0 ? 4 : 3;
       ctx.beginPath();
-      ctx.arc(0, -6, 22 + (1 - node.pulseFlash) * 28, 0, Math.PI * 2);
+      ctx.arc(0, -6, 22 + (1 - flash) * 34, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
     // Plinth base
     ctx.fillStyle = isActive ? "#24364c" : "#1b2838";
-    ctx.strokeStyle = isActive ? node.accent : "rgba(120, 180, 220, 0.35)";
+    ctx.strokeStyle = isActive ? filament.hex : "rgba(120, 180, 220, 0.35)";
     ctx.lineWidth = isActive ? 2 : 1.5;
     ctx.beginPath();
     ctx.ellipse(0, 5, 30, 13, 0, 0, Math.PI * 2);
@@ -838,13 +908,19 @@ function drawPyrometerNodes() {
     ctx.stroke();
 
     // Outer node housing
-    ctx.fillStyle = "#26364a";
-    ctx.strokeStyle = node.accent;
+    ctx.fillStyle = "#1f2d3f";
+    ctx.strokeStyle = filament.hex;
     ctx.lineWidth = isActive ? 2.8 : 2.0;
     ctx.beginPath();
     ctx.arc(0, -6, 21, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    // Inner glass chamber tint
+    ctx.fillStyle = "#0b1422";
+    ctx.beginPath();
+    ctx.arc(0, -6, 15, 0, Math.PI * 2);
+    ctx.fill();
 
     // Rotating calibration ticks (faster when active)
     ctx.save();
@@ -856,31 +932,49 @@ function drawPyrometerNodes() {
     for (let j = 0; j < 4; j++) {
       const a = (Math.PI / 2) * j;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * 14, Math.sin(a) * 14);
-      ctx.lineTo(Math.cos(a) * 18, Math.sin(a) * 18);
+      ctx.moveTo(Math.cos(a) * 16, Math.sin(a) * 16);
+      ctx.lineTo(Math.cos(a) * 19.5, Math.sin(a) * 19.5);
       ctx.stroke();
     }
     ctx.restore();
 
-    // Glowing thermal core scaled by level
-    const coreScale = 0.75 + (node.level / 100) * 0.4;
-    const pulse = 0.78 + 0.22 * Math.sin(elapsedTime * (isActive ? 5 : 3) + i * Math.PI);
-    ctx.fillStyle = node.accent;
-    ctx.globalAlpha = pulse;
+    // Glowing coiled filament inside the node
+    const coreScale = 0.8 + (node.level / 100) * 0.35;
+    const pulse = 0.8 + 0.2 * Math.sin(elapsedTime * (isActive ? 5 : 3) + i * Math.PI);
+
+    const glow = ctx.createRadialGradient(0, -6, 2, 0, -6, 18 * coreScale);
+    glow.addColorStop(0, filament.hex);
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.globalAlpha = pulse * (0.75 + node.colorFlash * 0.25);
     ctx.beginPath();
-    ctx.arc(0, -6, 8.5 * coreScale, 0, Math.PI * 2);
+    ctx.arc(0, -6, 18 * coreScale, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
 
-    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = filament.hex;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.arc(0, -6, 3.5, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(-9, -2);
+    ctx.lineTo(-5, -11);
+    ctx.lineTo(-1, -2);
+    ctx.lineTo(3, -11);
+    ctx.lineTo(7, -2);
+    ctx.lineTo(9, -8);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.0;
+    ctx.globalAlpha = 0.78 * pulse;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
 
     // Active chevron marker above node
     if (isActive) {
       const bob = Math.sin(elapsedTime * 5) * 3;
-      ctx.fillStyle = node.accent;
+      ctx.fillStyle = filament.hex;
       ctx.beginPath();
       ctx.moveTo(-6, -48 + bob);
       ctx.lineTo(6, -48 + bob);
@@ -894,12 +988,46 @@ function drawPyrometerNodes() {
       ctx.fillText("ACTIVE", 0, -51 + bob);
     }
 
+    // Floating feedback toast on color change
+    if (node.toastTimer > 0) {
+      const t = node.toastTimer / 1.4;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, t * 1.4);
+      ctx.fillStyle = filament.hex;
+      ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(`FILAMENT: ${filament.name}`, 0, -64 - (1 - t) * 18);
+      ctx.restore();
+    }
+
     // Label & thermal output readout
     ctx.fillStyle = isActive ? "#ffffff" : "rgba(235, 245, 255, 0.85)";
     ctx.font = "700 11px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.fillText(`${node.id} • ${node.level}%`, 0, 24);
+
+    // Clickable filament color swatches under the active node
+    if (isActive) {
+      const startX = -((FILAMENT_COLORS.length - 1) * 16) / 2;
+      for (let c = 0; c < FILAMENT_COLORS.length; c++) {
+        const sx = startX + c * 16;
+        const selected = c === node.colorIndex;
+        ctx.fillStyle = FILAMENT_COLORS[c].hex;
+        ctx.beginPath();
+        ctx.arc(sx, 49, selected ? 6 : 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (selected) {
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(sx, 49, 7.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    }
 
     ctx.restore();
   }
@@ -945,18 +1073,19 @@ function drawHudTitle() {
 
   // Right: active node status pill
   const activeNode = pyrometerNodes[activeNodeIndex];
+  const activeColor = getNodeColor(activeNode);
   ctx.fillStyle = "rgba(45, 215, 195, 0.14)";
-  ctx.strokeStyle = activeNode.accent;
+  ctx.strokeStyle = activeColor.hex;
   ctx.beginPath();
-  ctx.roundRect(LOGICAL_WIDTH - 166, 24, 132, 32, 16);
+  ctx.roundRect(LOGICAL_WIDTH - 196, 24, 162, 32, 16);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = activeNode.accent;
+  ctx.fillStyle = activeColor.hex;
   ctx.font = "600 11px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(`ACTIVE: ${activeNode.id}`, LOGICAL_WIDTH - 100, 40);
+  ctx.fillText(`${activeNode.id} • ${activeColor.name}`, LOGICAL_WIDTH - 115, 40);
 }
 
 function drawPlayer() {

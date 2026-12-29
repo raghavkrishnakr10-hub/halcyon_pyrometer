@@ -161,11 +161,13 @@ function advanceMatchSequence() {
 }
 
 const batteries = [
-  { id: "BAT 1", charge: 100, max: 100, rechargeRate: 16 },
-  { id: "BAT 2", charge: 100, max: 100, rechargeRate: 16 },
+  { id: "BAT 1", charge: 100, max: 100, rechargeRate: 14 },
+  { id: "BAT 2", charge: 100, max: 100, rechargeRate: 14 },
 ];
 
 const DASH_COST = 100;
+const RECHARGE_DELAY = 0.45;
+let rechargeCooldown = 0;
 
 function hasDashCharge() {
   return batteries.some((b) => b.charge >= DASH_COST);
@@ -223,6 +225,7 @@ function triggerDash() {
   player.dashDirY = dirY;
   player.facingAngle = Math.atan2(dirY, dirX);
   player.dashTimer = player.dashDuration;
+  rechargeCooldown = RECHARGE_DELAY;
 }
 
 const PLAY_BOUNDS = {
@@ -442,10 +445,15 @@ function update(dt) {
   player.x = Math.max(PLAY_BOUNDS.minX, Math.min(PLAY_BOUNDS.maxX, player.x));
   player.y = Math.max(PLAY_BOUNDS.minY, Math.min(PLAY_BOUNDS.maxY, player.y));
 
-  // Recharge dual battery cells steadily for high-speed dashes
-  for (const bat of batteries) {
-    if (bat.charge < bat.max) {
-      bat.charge = Math.min(bat.max, bat.charge + bat.rechargeRate * dt);
+  // Recharge dual battery cells only when not dashing (after brief cooldown)
+  if (player.dashTimer <= 0) {
+    if (rechargeCooldown > 0) {
+      rechargeCooldown = Math.max(0, rechargeCooldown - dt);
+    } else {
+      const chargingCell = batteries.find((b) => b.charge < b.max);
+      if (chargingCell) {
+        chargingCell.charge = Math.min(chargingCell.max, chargingCell.charge + chargingCell.rechargeRate * dt);
+      }
     }
   }
 
@@ -1620,25 +1628,30 @@ function drawDualBatteryGauge() {
   ctx.fill();
   ctx.stroke();
 
-  // Header label
-  ctx.fillStyle =
-    player.dashDeniedTimer > 0
-      ? "#ff637d"
-      : hasDashCharge()
-        ? "#6ff5e0"
-        : "rgba(255, 180, 84, 0.85)";
+  // Header label with live recharge status & ETA
+  const chargingCell = batteries.find((b) => b.charge < b.max);
+  const etaSeconds = chargingCell
+    ? ((chargingCell.max - chargingCell.charge) / chargingCell.rechargeRate).toFixed(1)
+    : null;
+
+  let headerText = "⚡ DASH (SHIFT) • FULL";
+  let headerColor = "#6ff5e0";
+  if (player.dashDeniedTimer > 0) {
+    headerText = "⚡ LOW ENERGY • CANNOT DASH";
+    headerColor = "#ff637d";
+  } else if (player.dashTimer > 0 || rechargeCooldown > 0) {
+    headerText = "⚡ DASH ACTIVE • RECOVERING...";
+    headerColor = "#ffb454";
+  } else if (chargingCell) {
+    headerText = `⚡ RECHARGING ${chargingCell.id} • ${etaSeconds}s`;
+    headerColor = "#4de8ff";
+  }
+
+  ctx.fillStyle = headerColor;
   ctx.font = "700 9.5px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  ctx.fillText(
-    player.dashDeniedTimer > 0
-      ? "⚡ LOW ENERGY • CANNOT DASH"
-      : hasDashCharge()
-        ? "⚡ DASH (SHIFT) • READY"
-        : "⚡ DASH (SHIFT) • CHARGING",
-    x + 12,
-    y + 7
-  );
+  ctx.fillText(headerText, x + 12, y + 7);
 
   // Two separate battery bars
   const barW = 110;

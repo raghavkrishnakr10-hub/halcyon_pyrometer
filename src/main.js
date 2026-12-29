@@ -4,6 +4,64 @@ const ctx = canvas.getContext("2d");
 const LOGICAL_WIDTH = 1280;
 const LOGICAL_HEIGHT = 720;
 
+let audioCtx = null;
+let overheatBeepCooldown = 0;
+
+function playSound(type) {
+  try {
+    if (!audioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      audioCtx = new AudioCtx();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+
+    const now = audioCtx.currentTime;
+    const playTone = (freq, endFreq, duration, wave = "sine", gainVal = 0.08, delay = 0) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, now + delay);
+      if (endFreq !== freq) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + delay + duration);
+      }
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(gainVal, now + delay + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + delay);
+      osc.stop(now + delay + duration + 0.02);
+    };
+
+    if (type === "color") {
+      playTone(520, 640, 0.08, "triangle", 0.06);
+    } else if (type === "match") {
+      playTone(523.25, 523.25, 0.14, "sine", 0.09, 0);
+      playTone(783.99, 783.99, 0.22, "sine", 0.09, 0.09);
+    } else if (type === "mismatch") {
+      playTone(210, 150, 0.18, "sawtooth", 0.06, 0);
+      playTone(170, 120, 0.18, "sawtooth", 0.05, 0.1);
+    } else if (type === "dash") {
+      playTone(620, 180, 0.18, "triangle", 0.08, 0);
+    } else if (type === "denied") {
+      playTone(190, 160, 0.09, "square", 0.04, 0);
+    } else if (type === "overheat") {
+      playTone(880, 660, 0.12, "triangle", 0.05, 0);
+    } else if (type === "melt") {
+      playTone(420, 95, 0.45, "sawtooth", 0.09, 0);
+    } else if (type === "victory") {
+      playTone(523.25, 523.25, 0.18, "sine", 0.09, 0);
+      playTone(659.25, 659.25, 0.18, "sine", 0.09, 0.1);
+      playTone(783.99, 1046.5, 0.34, "sine", 0.1, 0.2);
+    }
+  } catch {
+    // Ignore audio errors so gameplay is never interrupted
+  }
+}
+
 const input = {
   keys: new Set(),
   mouseX: 0,
@@ -33,6 +91,7 @@ function cycleNodeColor(index, step = 1) {
   node.colorIndex = (node.colorIndex + step + FILAMENT_COLORS.length) % FILAMENT_COLORS.length;
   node.colorFlash = 1;
   node.toastTimer = 1.4;
+  playSound("color");
   if (matchState.unlocked || matchState.status !== "idle") {
     matchState.status = "idle";
     matchState.unlocked = false;
@@ -45,6 +104,7 @@ function setNodeColor(index, colorIndex) {
   node.colorIndex = colorIndex;
   node.colorFlash = 1;
   node.toastTimer = 1.4;
+  playSound("color");
   if (matchState.unlocked || matchState.status !== "idle") {
     matchState.status = "idle";
     matchState.unlocked = false;
@@ -261,6 +321,7 @@ function checkFilamentMatch() {
     overheatRisk = 0;
     pyrometerNodes[0].colorFlash = 1;
     pyrometerNodes[1].colorFlash = 1;
+    playSound("match");
   } else {
     matchState.status = "fail";
     matchState.unlocked = false;
@@ -272,6 +333,7 @@ function checkFilamentMatch() {
     }
     if (pyrometerNodes[0].colorIndex !== target.aIndex) pyrometerNodes[0].pulseFlash = 0.9;
     if (pyrometerNodes[1].colorIndex !== target.bIndex) pyrometerNodes[1].pulseFlash = 0.9;
+    playSound("mismatch");
   }
 }
 
@@ -292,6 +354,7 @@ function advanceMatchSequence() {
   if (matchesCompleted >= level.targetMatchesToClear && allCoresIntact) {
     levelComplete = true;
     gameOutcome = "win";
+    playSound("victory");
     return;
   }
   sequenceIndex = (sequenceIndex + 1) % MATCH_SEQUENCES.length;
@@ -342,6 +405,7 @@ function triggerDash() {
 
   if (!consumeDashBattery()) {
     player.dashDeniedTimer = 0.5;
+    playSound("denied");
     return;
   }
 
@@ -366,6 +430,7 @@ function triggerDash() {
   player.facingAngle = Math.atan2(dirY, dirX);
   player.dashTimer = player.dashDuration;
   rechargeCooldown = RECHARGE_DELAY;
+  playSound("dash");
 }
 
 const PLAY_BOUNDS = {
@@ -719,6 +784,10 @@ function update(dt) {
     }
   }
 
+  if (overheatBeepCooldown > 0) {
+    overheatBeepCooldown = Math.max(0, overheatBeepCooldown - dt);
+  }
+
   // Update fragile cores coupled to kiln zones (cores melt when exceeding threshold)
   for (const core of fragileCores) {
     if (core.melted) {
@@ -740,8 +809,13 @@ function update(dt) {
       core.melted = true;
       core.status = "MELTED";
       gameOutcome = "lose";
+      playSound("melt");
     } else if (core.temp >= core.meltThreshold - 25) {
       core.status = "CRITICAL";
+      if (overheatBeepCooldown <= 0) {
+        playSound("overheat");
+        overheatBeepCooldown = 1.2;
+      }
     } else if (core.temp >= core.warnTemp) {
       core.status = "WARNING";
     } else {

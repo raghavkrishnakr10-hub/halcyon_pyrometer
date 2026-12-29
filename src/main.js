@@ -33,6 +33,10 @@ function cycleNodeColor(index, step = 1) {
   node.colorIndex = (node.colorIndex + step + FILAMENT_COLORS.length) % FILAMENT_COLORS.length;
   node.colorFlash = 1;
   node.toastTimer = 1.4;
+  if (matchState.unlocked || matchState.status !== "idle") {
+    matchState.status = "idle";
+    matchState.unlocked = false;
+  }
 }
 
 function setNodeColor(index, colorIndex) {
@@ -41,6 +45,10 @@ function setNodeColor(index, colorIndex) {
   node.colorIndex = colorIndex;
   node.colorFlash = 1;
   node.toastTimer = 1.4;
+  if (matchState.unlocked || matchState.status !== "idle") {
+    matchState.status = "idle";
+    matchState.unlocked = false;
+  }
 }
 
 function getSwatchHit(x, y) {
@@ -57,6 +65,62 @@ function getSwatchHit(x, y) {
 }
 
 let activeNodeIndex = 0;
+
+const MATCH_SEQUENCES = [
+  { a: 2, b: 3 }, // EMERALD + VIOLET
+  { a: 4, b: 1 }, // CRIMSON + CYAN
+  { a: 0, b: 2 }, // AMBER + EMERALD
+  { a: 3, b: 0 }, // VIOLET + AMBER
+];
+
+let sequenceIndex = 0;
+
+const matchState = {
+  status: "idle", // "idle" | "success" | "fail"
+  unlocked: false,
+  feedbackTimer: 0,
+  shakeTimer: 0,
+};
+
+function getTargetColors() {
+  const seq = MATCH_SEQUENCES[sequenceIndex];
+  return {
+    a: FILAMENT_COLORS[seq.a],
+    b: FILAMENT_COLORS[seq.b],
+    aIndex: seq.a,
+    bIndex: seq.b,
+  };
+}
+
+function checkFilamentMatch() {
+  const target = getTargetColors();
+  const isMatch =
+    pyrometerNodes[0].colorIndex === target.aIndex &&
+    pyrometerNodes[1].colorIndex === target.bIndex;
+
+  if (isMatch) {
+    matchState.status = "success";
+    matchState.unlocked = true;
+    matchState.feedbackTimer = 3.0;
+    pyrometerNodes[0].colorFlash = 1;
+    pyrometerNodes[1].colorFlash = 1;
+  } else {
+    matchState.status = "fail";
+    matchState.unlocked = false;
+    matchState.feedbackTimer = 2.0;
+    matchState.shakeTimer = 0.35;
+    if (pyrometerNodes[0].colorIndex !== target.aIndex) pyrometerNodes[0].pulseFlash = 0.9;
+    if (pyrometerNodes[1].colorIndex !== target.bIndex) pyrometerNodes[1].pulseFlash = 0.9;
+  }
+}
+
+function advanceMatchSequence() {
+  if (!matchState.unlocked) return;
+  sequenceIndex = (sequenceIndex + 1) % MATCH_SEQUENCES.length;
+  matchState.status = "idle";
+  matchState.unlocked = false;
+  matchState.feedbackTimer = 0;
+}
 
 const player = {
   x: LOGICAL_WIDTH / 2,
@@ -160,6 +224,10 @@ function bindEvents() {
         pyrometerNodes[activeNodeIndex].pulseFlash = 0.6;
       } else if (event.code === "KeyC") {
         cycleNodeColor(activeNodeIndex, event.shiftKey ? -1 : 1);
+      } else if (event.code === "Enter" || event.code === "KeyM") {
+        checkFilamentMatch();
+      } else if (event.code === "KeyN") {
+        advanceMatchSequence();
       } else if (event.code === "KeyE" || event.code === "Space") {
         // If player is close to a node, prioritize that node; otherwise use active node
         let targetIndex = activeNodeIndex;
@@ -278,6 +346,13 @@ function update(dt) {
     if (node.toastTimer > 0) {
       node.toastTimer = Math.max(0, node.toastTimer - dt);
     }
+  }
+
+  if (matchState.feedbackTimer > 0) {
+    matchState.feedbackTimer = Math.max(0, matchState.feedbackTimer - dt);
+  }
+  if (matchState.shakeTimer > 0) {
+    matchState.shakeTimer = Math.max(0, matchState.shakeTimer - dt);
   }
 
   for (const mote of motes) {
@@ -778,9 +853,12 @@ function drawConnectingElements() {
   ctx.quadraticCurveTo(640, 560, 925, 515);
   ctx.stroke();
 
-  // Core line
-  ctx.strokeStyle = grad;
-  ctx.lineWidth = 3;
+  // Core line (brightens on match success, pulses crimson on mismatch)
+  ctx.strokeStyle =
+    matchState.status === "fail" && matchState.feedbackTimer > 0
+      ? "rgba(255, 92, 110, 0.92)"
+      : grad;
+  ctx.lineWidth = matchState.unlocked ? 5.5 : 3;
   ctx.beginPath();
   ctx.moveTo(355, 515);
   ctx.quadraticCurveTo(640, 560, 925, 515);
@@ -1054,21 +1132,58 @@ function drawHudTitle() {
   ctx.font = "400 11px system-ui, -apple-system, sans-serif";
   ctx.fillText("SHELTERED COVE • TIDEPOOL SECTOR", 34, 44);
 
-  // Center: reserved HUD metric slots
-  const metrics = [
-    { label: "TEMP", value: "--- °K", x: LOGICAL_WIDTH / 2 - 125 },
-    { label: "STABILITY", value: "--- %", x: LOGICAL_WIDTH / 2 },
-    { label: "CORES", value: "0 / 3", x: LOGICAL_WIDTH / 2 + 125 },
-  ];
-  for (const m of metrics) {
-    ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(140, 195, 230, 0.62)";
-    ctx.font = "600 10px system-ui, -apple-system, sans-serif";
-    ctx.fillText(m.label, m.x, 23);
+  // Center: target filament match & status
+  const target = getTargetColors();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "rgba(140, 195, 230, 0.68)";
+  ctx.font = "600 10px system-ui, -apple-system, sans-serif";
+  ctx.fillText("TARGET MATCH (PRESS M / ENTER)", LOGICAL_WIDTH / 2, 21);
 
-    ctx.fillStyle = "rgba(232, 244, 255, 0.88)";
-    ctx.font = "600 13px system-ui, -apple-system, sans-serif";
-    ctx.fillText(m.value, m.x, 38);
+  // Target swatch pills
+  const pillY = 42;
+  ctx.fillStyle = target.a.hex;
+  ctx.beginPath();
+  ctx.arc(LOGICAL_WIDTH / 2 - 84, pillY, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(232, 244, 255, 0.9)";
+  ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`A: ${target.a.name}`, LOGICAL_WIDTH / 2 - 73, pillY);
+
+  ctx.fillStyle = target.b.hex;
+  ctx.beginPath();
+  ctx.arc(LOGICAL_WIDTH / 2 + 18, pillY, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(232, 244, 255, 0.9)";
+  ctx.fillText(`B: ${target.b.name}`, LOGICAL_WIDTH / 2 + 29, pillY);
+
+  // Match feedback banner
+  if (matchState.status === "success" || (matchState.status === "fail" && matchState.feedbackTimer > 0)) {
+    const isOk = matchState.status === "success";
+    const bannerW = isOk ? 430 : 340;
+    const bannerX = (LOGICAL_WIDTH - bannerW) / 2;
+    const bannerY = 82;
+
+    ctx.fillStyle = isOk ? "rgba(16, 62, 52, 0.88)" : "rgba(72, 20, 32, 0.88)";
+    ctx.strokeStyle = isOk ? "#4dffb5" : "#ff637d";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(bannerX, bannerY, bannerW, 34, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isOk ? "#a8ffda" : "#ffb5c1";
+    ctx.font = "700 12px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      isOk
+        ? "MATCH VERIFIED — NEXT ACTION UNLOCKED (PRESS N)"
+        : "MISMATCH — REQUIRED COLORS NOT SET",
+      LOGICAL_WIDTH / 2,
+      bannerY + 17
+    );
   }
 
   // Right: active node status pill

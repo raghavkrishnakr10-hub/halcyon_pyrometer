@@ -80,6 +80,12 @@ const kilnZones = [
   { id: "KILN ZONE B", x: 990, y: 468, r: 46, temp: 660, targetTemp: 520, status: "UNREGULATED" },
 ];
 
+const fragileCores = [
+  { id: "CORE 1", x: 510, y: 482, temp: 470, warnTemp: 640, meltThreshold: 760, status: "STABLE", kilnLink: 0 },
+  { id: "CORE 2", x: 640, y: 446, temp: 485, warnTemp: 640, meltThreshold: 760, status: "STABLE", kilnLink: -1 },
+  { id: "CORE 3", x: 770, y: 482, temp: 495, warnTemp: 640, meltThreshold: 760, status: "STABLE", kilnLink: 1 },
+];
+
 const matchState = {
   status: "idle", // "idle" | "success" | "fail"
   unlocked: false,
@@ -381,6 +387,29 @@ function update(dt) {
       } else {
         zone.status = "UNREGULATED";
       }
+    }
+  }
+
+  // Update fragile cores coupled to kiln zones (clamped to melting threshold)
+  for (const core of fragileCores) {
+    const linkedTemp =
+      core.kilnLink === -1
+        ? (kilnZones[0].temp + kilnZones[1].temp) * 0.5
+        : kilnZones[core.kilnLink].temp;
+
+    const targetCoreTemp = matchState.unlocked ? 460 : linkedTemp;
+    const rate = matchState.unlocked ? 1.15 : 0.48;
+    core.temp += (targetCoreTemp - core.temp) * Math.min(1, dt * rate);
+
+    // Strictly prevent exceeding melting threshold
+    core.temp = Math.max(400, Math.min(core.meltThreshold, core.temp));
+
+    if (core.temp >= core.meltThreshold - 15) {
+      core.status = "CRITICAL";
+    } else if (core.temp >= core.warnTemp) {
+      core.status = "WARNING";
+    } else {
+      core.status = "STABLE";
     }
   }
 
@@ -942,53 +971,108 @@ function drawConnectingElements() {
 }
 
 function drawFragileCoreSockets() {
-  const cores = [
-    { x: 510, y: 482, label: "CORE 1" },
-    { x: 640, y: 446, label: "CORE 2" },
-    { x: 770, y: 482, label: "CORE 3" },
-  ];
+  const coreStyles = {
+    STABLE: { color: "#4de8ff", glow: "rgba(77, 232, 255, 0.25)" },
+    WARNING: { color: "#ffb454", glow: "rgba(255, 180, 84, 0.30)" },
+    CRITICAL: { color: "#ff5c77", glow: "rgba(255, 92, 119, 0.38)" },
+  };
 
-  for (const core of cores) {
+  // Subtle tether lines from kiln zones to connected cores
+  ctx.save();
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([4, 6]);
+  for (const core of fragileCores) {
+    const style = coreStyles[core.status];
+    ctx.strokeStyle = style.color;
+    ctx.globalAlpha = core.status === "STABLE" ? 0.22 : 0.48;
+    const sources = core.kilnLink === -1 ? [kilnZones[0], kilnZones[1]] : [kilnZones[core.kilnLink]];
+    for (const src of sources) {
+      ctx.beginPath();
+      ctx.moveTo(src.x, src.y);
+      ctx.lineTo(core.x, core.y);
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  for (const core of fragileCores) {
+    const style = coreStyles[core.status];
+    const ratio = Math.max(0, Math.min(1, (core.temp - 400) / (core.meltThreshold - 400)));
+    const isUrgent = core.status !== "STABLE";
+    const pulse = isUrgent ? 0.65 + 0.35 * Math.sin(elapsedTime * (core.status === "CRITICAL" ? 12 : 6)) : 1;
+
     ctx.save();
     ctx.translate(core.x, core.y);
 
-    // Subtle socket glow
-    const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 32);
-    glow.addColorStop(0, "rgba(135, 210, 255, 0.22)");
-    glow.addColorStop(1, "rgba(135, 210, 255, 0)");
+    // Glow aura
+    const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);
+    glow.addColorStop(0, style.glow);
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(0, 0, 32, 0, Math.PI * 2);
+    ctx.arc(0, 0, 34, 0, Math.PI * 2);
     ctx.fill();
 
-    // Dashed circular reservation ring
-    ctx.strokeStyle = "rgba(175, 225, 255, 0.65)";
-    ctx.lineWidth = 1.6;
+    // Dashed circular socket ring
+    ctx.strokeStyle = style.color;
+    ctx.globalAlpha = 0.72 * pulse;
+    ctx.lineWidth = isUrgent ? 2.2 : 1.6;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
     ctx.arc(0, 0, 22, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
-    // Inner diamond core indicator
-    ctx.fillStyle = "rgba(165, 235, 255, 0.25)";
-    ctx.strokeStyle = "rgba(210, 245, 255, 0.7)";
-    ctx.lineWidth = 1.2;
+    // Inner diamond core
+    ctx.fillStyle = style.color;
+    ctx.globalAlpha = (0.35 + 0.55 * ratio) * pulse;
     ctx.beginPath();
-    ctx.moveTo(0, -8);
-    ctx.lineTo(8, 0);
-    ctx.lineTo(0, 8);
-    ctx.lineTo(-8, 0);
+    ctx.moveTo(0, -10);
+    ctx.lineTo(10, 0);
+    ctx.lineTo(0, 10);
+    ctx.lineTo(-10, 0);
     ctx.closePath();
     ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Label
-    ctx.fillStyle = "rgba(200, 235, 255, 0.85)";
-    ctx.font = "600 9.5px system-ui, -apple-system, sans-serif";
+    // Overheat / Critical warning badge above core
+    if (isUrgent) {
+      const warnY = -36 + Math.sin(elapsedTime * 8) * 2;
+      ctx.fillStyle = core.status === "CRITICAL" ? "#ff5c77" : "#ffb454";
+      ctx.font = "700 9px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(
+        core.status === "CRITICAL" ? "⚠ THRESHOLD!" : "⚠ OVERHEAT",
+        0,
+        warnY
+      );
+    }
+
+    // Mini thermal bar below core
+    const barW = 38;
+    ctx.fillStyle = "rgba(8, 16, 28, 0.78)";
+    ctx.beginPath();
+    ctx.roundRect(-barW / 2, 26, barW, 4, 2);
+    ctx.fill();
+
+    ctx.fillStyle = style.color;
+    ctx.beginPath();
+    ctx.roundRect(-barW / 2, 26, barW * ratio, 4, 2);
+    ctx.fill();
+
+    // Label & live temperature
+    ctx.fillStyle = "rgba(220, 240, 255, 0.9)";
+    ctx.font = "600 9px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    ctx.fillText(core.label, 0, 26);
+    ctx.fillText(`${core.id} • ${Math.round(core.temp)}°K`, 0, 33);
 
     ctx.restore();
   }

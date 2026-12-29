@@ -833,58 +833,145 @@ function drawHudTitle() {
 }
 
 function drawPlayer() {
-  const speedRatio = Math.min(Math.hypot(player.vx, player.vy) / player.speed, 1);
-  const bob = Math.sin(elapsedTime * 5) * 2.5;
+  const speed = Math.hypot(player.vx, player.vy);
+  const speedRatio = Math.min(speed / player.speed, 1);
+  const bob = Math.sin(elapsedTime * 5.2) * (1.8 + (1 - speedRatio) * 1.4);
+  const pulse = 0.7 + 0.3 * Math.sin(elapsedTime * 14);
+  const navBlink = Math.sin(elapsedTime * 6) > 0;
 
   ctx.save();
-  ctx.translate(player.x, player.y + bob);
+  ctx.translate(player.x, player.y);
 
-  // Hover shadow
-  ctx.fillStyle = "rgba(4, 10, 20, 0.55)";
+  // Ground contact shadow for clear depth separation
+  ctx.fillStyle = "rgba(3, 8, 16, 0.68)";
   ctx.beginPath();
-  ctx.ellipse(0, 16 - bob, 13, 6, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 17, 15 - bob * 0.4, 7, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Soft thruster aura
-  const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 24 + speedRatio * 8);
-  aura.addColorStop(0, "rgba(110, 235, 255, 0.35)");
-  aura.addColorStop(1, "rgba(110, 235, 255, 0)");
-  ctx.fillStyle = aura;
-  ctx.beginPath();
-  ctx.arc(0, 0, 24 + speedRatio * 8, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Directional body
-  ctx.rotate(player.facingAngle + Math.PI / 2);
-
-  // Thruster flame when moving
-  if (speedRatio > 0.08) {
-    ctx.fillStyle = "rgba(95, 240, 255, 0.78)";
+  // Subtle movement wake ring when flying
+  if (speedRatio > 0.15) {
+    ctx.strokeStyle = `rgba(255, 198, 115, ${(0.28 * speedRatio).toFixed(3)})`;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(-5, 11);
-    ctx.lineTo(0, 16 + speedRatio * 10);
-    ctx.lineTo(5, 11);
-    ctx.closePath();
-    ctx.fill();
+    ctx.ellipse(0, 14, 16 + speedRatio * 7, 7 + speedRatio * 3, 0, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
-  // Probe hull
-  ctx.fillStyle = "#e6f2ff";
-  ctx.strokeStyle = "#3dd9f5";
-  ctx.lineWidth = 2;
+  ctx.translate(0, bob);
+
+  // High-contrast outer halo (warm amber rim stands out against cyan water & dark rock)
+  const aura = ctx.createRadialGradient(0, 0, 5, 0, 0, 26 + speedRatio * 8);
+  aura.addColorStop(0, "rgba(255, 210, 130, 0.32)");
+  aura.addColorStop(0.55, "rgba(255, 165, 70, 0.12)");
+  aura.addColorStop(1, "rgba(255, 165, 70, 0)");
+  ctx.fillStyle = aura;
   ctx.beginPath();
-  ctx.moveTo(0, -player.radius);
-  ctx.lineTo(player.radius * 0.85, player.radius * 0.75);
-  ctx.lineTo(0, player.radius * 0.35);
-  ctx.lineTo(-player.radius * 0.85, player.radius * 0.75);
+  ctx.arc(0, 0, 26 + speedRatio * 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rotate to face movement direction
+  ctx.rotate(player.facingAngle + Math.PI / 2);
+
+  // Subtle banking squash when turning / moving fast
+  const bankScale = 1 - speedRatio * 0.06;
+  ctx.scale(bankScale, 1 + speedRatio * 0.04);
+
+  // Twin rear thruster plumes (animated with speed)
+  const flameLen = 6 + speedRatio * 14 * pulse;
+  const drawFlame = (fx) => {
+    ctx.fillStyle = "rgba(255, 152, 56, 0.85)";
+    ctx.beginPath();
+    ctx.moveTo(fx - 3.2, 11);
+    ctx.lineTo(fx, 11 + flameLen);
+    ctx.lineTo(fx + 3.2, 11);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(255, 244, 210, 0.92)";
+    ctx.beginPath();
+    ctx.moveTo(fx - 1.5, 11);
+    ctx.lineTo(fx, 11 + flameLen * 0.58);
+    ctx.lineTo(fx + 1.5, 11);
+    ctx.closePath();
+    ctx.fill();
+  };
+  drawFlame(-6);
+  drawFlame(6);
+
+  // Swept-back wings
+  ctx.fillStyle = "#c8d6e8";
+  ctx.strokeStyle = "#182436";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0, -6);
+  ctx.lineTo(18, 9);
+  ctx.lineTo(14, 13);
+  ctx.lineTo(4, 9);
+  ctx.lineTo(-4, 9);
+  ctx.lineTo(-14, 13);
+  ctx.lineTo(-18, 9);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Cockpit core
-  ctx.fillStyle = "#172a40";
+  // High-contrast orange/amber wing trim stripes
+  ctx.fillStyle = "#ff9a3c";
   ctx.beginPath();
-  ctx.arc(0, -1, 4.2, 0, Math.PI * 2);
+  ctx.moveTo(8, 3);
+  ctx.lineTo(15.5, 9.2);
+  ctx.lineTo(13, 11.2);
+  ctx.lineTo(6.5, 6);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(-8, 3);
+  ctx.lineTo(-15.5, 9.2);
+  ctx.lineTo(-13, 11.2);
+  ctx.lineTo(-6.5, 6);
+  ctx.closePath();
+  ctx.fill();
+
+  // Wingtip navigation lights
+  ctx.fillStyle = navBlink ? "#ff5c5c" : "rgba(255, 92, 92, 0.35)";
+  ctx.beginPath();
+  ctx.arc(-16.5, 10.5, 1.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = navBlink ? "#5cffb0" : "rgba(92, 255, 176, 0.35)";
+  ctx.beginPath();
+  ctx.arc(16.5, 10.5, 1.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Main fuselage hull (crisp ivory-white for maximum visibility)
+  ctx.fillStyle = "#f4f8ff";
+  ctx.strokeStyle = "#142030";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(0, -17);
+  ctx.quadraticCurveTo(8, -5, 7, 11);
+  ctx.lineTo(0, 8.5);
+  ctx.lineTo(-7, 11);
+  ctx.quadraticCurveTo(-8, -5, 0, -17);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cockpit canopy with specular glint
+  ctx.fillStyle = "#132942";
+  ctx.beginPath();
+  ctx.ellipse(0, -3.5, 4.1, 6.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "rgba(135, 235, 255, 0.85)";
+  ctx.beginPath();
+  ctx.ellipse(-1.4, -5.5, 1.3, 2.5, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rear center engine core dot
+  ctx.fillStyle = "#ffb84d";
+  ctx.beginPath();
+  ctx.arc(0, 7.5, 2, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();

@@ -336,6 +336,12 @@ const stars = Array.from({ length: 140 }, () => ({
   twinkleSpeed: Math.random() * 1.6 + 0.5,
 }));
 
+const level2Eddies = [
+  { x: 520, y: 545, startX: 460, startY: 550, endX: 600, endY: 505, r: 46, speed: 0.9, phase: 0.0, dir: 1, strength: 88 },
+  { x: 760, y: 525, startX: 820, startY: 550, endX: 680, endY: 505, r: 46, speed: 0.85, phase: Math.PI * 0.5, dir: -1, strength: -88 },
+  { x: 640, y: 590, startX: 520, startY: 605, endX: 760, endY: 605, r: 40, speed: 1.1, phase: Math.PI, dir: 1, strength: 76 },
+];
+
 const motes = Array.from({ length: 34 }, (_, i) => ({
   x: 240 + Math.random() * 800,
   y: 355 + Math.random() * 285,
@@ -550,18 +556,19 @@ function update(dt) {
   player.x += player.vx * dt;
   player.y += player.vy * dt;
 
-  // Gentle receding moon-tide eddy current pull in Level 2
+  // Moving receding moon-tide eddies along predefined paths in Level 2
   if (getCurrentLevel().moonTideEddiesEnabled && !tutorialOpen && gameOutcome === null && transitionTimer <= 0) {
-    const eddies = [
-      { x: 565, y: 540, r: 95, strength: 68 },
-      { x: 725, y: 530, r: 95, strength: -68 },
-    ];
-    for (const e of eddies) {
+    for (const e of level2Eddies) {
+      const t = 0.5 + 0.5 * Math.sin(elapsedTime * e.speed + e.phase);
+      e.x = e.startX + (e.endX - e.startX) * t;
+      e.y = e.startY + (e.endY - e.startY) * t;
+
       const dx = player.x - e.x;
       const dy = player.y - e.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > 8 && dist < e.r) {
-        const pull = (1 - dist / e.r) * e.strength * dt;
+      const effectR = e.r + 34;
+      if (dist > 8 && dist < effectR) {
+        const pull = (1 - dist / effectR) * e.strength * dt;
         player.x += (-dy / dist) * pull;
         player.y += (dx / dist) * pull;
       }
@@ -2122,23 +2129,31 @@ function drawTransitionOverlay() {
 function drawMoonTideEddies() {
   if (!getCurrentLevel().moonTideEddiesEnabled) return;
 
-  const eddies = [
-    { x: 565, y: 540, r: 44, dir: 1 },
-    { x: 725, y: 530, r: 44, dir: -1 },
-  ];
-
   ctx.save();
-  for (const e of eddies) {
+  // Predefined route guide lines
+  ctx.strokeStyle = "rgba(110, 235, 255, 0.22)";
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([5, 6]);
+  for (const e of level2Eddies) {
+    ctx.beginPath();
+    ctx.moveTo(e.startX, e.startY);
+    ctx.lineTo(e.endX, e.endY);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // Swirling moving eddies
+  for (const e of level2Eddies) {
     ctx.save();
     ctx.translate(e.x, e.y);
     ctx.scale(1, 0.56);
-    ctx.rotate(elapsedTime * 2.2 * e.dir);
+    ctx.rotate(elapsedTime * 2.5 * e.dir);
 
     for (let ring = 0; ring < 3; ring++) {
       const rr = e.r - ring * 11;
       ctx.strokeStyle =
-        ring === 0 ? "rgba(130, 250, 255, 0.62)" : "rgba(70, 210, 240, 0.42)";
-      ctx.lineWidth = ring === 0 ? 2.4 : 1.6;
+        ring === 0 ? "rgba(145, 252, 255, 0.72)" : "rgba(70, 215, 245, 0.48)";
+      ctx.lineWidth = ring === 0 ? 2.6 : 1.7;
       ctx.beginPath();
       ctx.arc(0, 0, rr, ring * 1.4, ring * 1.4 + Math.PI * 1.25);
       ctx.stroke();

@@ -337,9 +337,9 @@ const stars = Array.from({ length: 140 }, () => ({
 }));
 
 const level2Eddies = [
-  { x: 520, y: 545, startX: 460, startY: 550, endX: 600, endY: 505, r: 46, speed: 0.9, phase: 0.0, dir: 1, strength: 88 },
-  { x: 760, y: 525, startX: 820, startY: 550, endX: 680, endY: 505, r: 46, speed: 0.85, phase: Math.PI * 0.5, dir: -1, strength: -88 },
-  { x: 640, y: 590, startX: 520, startY: 605, endX: 760, endY: 605, r: 40, speed: 1.1, phase: Math.PI, dir: 1, strength: 76 },
+  { x: 520, y: 545, startX: 460, startY: 550, endX: 600, endY: 505, r: 46, speed: 0.9, phase: 0.0, dir: 1, strength: 88, hitFlash: 0 },
+  { x: 760, y: 525, startX: 820, startY: 550, endX: 680, endY: 505, r: 46, speed: 0.85, phase: Math.PI * 0.5, dir: -1, strength: -88, hitFlash: 0 },
+  { x: 640, y: 590, startX: 520, startY: 605, endX: 760, endY: 605, r: 40, speed: 1.1, phase: Math.PI, dir: 1, strength: 76, hitFlash: 0 },
 ];
 
 const motes = Array.from({ length: 34 }, (_, i) => ({
@@ -556,9 +556,13 @@ function update(dt) {
   player.x += player.vx * dt;
   player.y += player.vy * dt;
 
-  // Moving receding moon-tide eddies along predefined paths in Level 2
+  // Moving receding moon-tide eddies along predefined paths + solid collision in Level 2
   if (getCurrentLevel().moonTideEddiesEnabled && !tutorialOpen && gameOutcome === null && transitionTimer <= 0) {
     for (const e of level2Eddies) {
+      if (e.hitFlash > 0) {
+        e.hitFlash = Math.max(0, e.hitFlash - dt * 3.0);
+      }
+
       const t = 0.5 + 0.5 * Math.sin(elapsedTime * e.speed + e.phase);
       e.x = e.startX + (e.endX - e.startX) * t;
       e.y = e.startY + (e.endY - e.startY) * t;
@@ -566,8 +570,22 @@ function update(dt) {
       const dx = player.x - e.x;
       const dy = player.y - e.y;
       const dist = Math.hypot(dx, dy);
+      const blockR = e.r * 0.72 + player.radius;
       const effectR = e.r + 34;
-      if (dist > 8 && dist < effectR) {
+
+      if (dist > 0.001 && dist < blockR) {
+        // Hard collision pushback: prevent player from passing through blocked route
+        const nx = dx / dist;
+        const ny = dy / dist;
+        player.x = e.x + nx * blockR;
+        player.y = e.y + ny * blockR;
+        const vn = player.vx * nx + player.vy * ny;
+        if (vn < 0) {
+          player.vx -= vn * nx;
+          player.vy -= vn * ny;
+        }
+        e.hitFlash = 1.0;
+      } else if (dist > 8 && dist < effectR) {
         const pull = (1 - dist / effectR) * e.strength * dt;
         player.x += (-dy / dist) * pull;
         player.y += (dx / dist) * pull;
@@ -2152,13 +2170,28 @@ function drawMoonTideEddies() {
     for (let ring = 0; ring < 3; ring++) {
       const rr = e.r - ring * 11;
       ctx.strokeStyle =
-        ring === 0 ? "rgba(145, 252, 255, 0.72)" : "rgba(70, 215, 245, 0.48)";
-      ctx.lineWidth = ring === 0 ? 2.6 : 1.7;
+        e.hitFlash > 0
+          ? `rgba(255, 110, 125, ${(0.55 + 0.45 * e.hitFlash).toFixed(3)})`
+          : ring === 0
+            ? "rgba(145, 252, 255, 0.72)"
+            : "rgba(70, 215, 245, 0.48)";
+      ctx.lineWidth = e.hitFlash > 0 ? 3.2 : ring === 0 ? 2.6 : 1.7;
       ctx.beginPath();
       ctx.arc(0, 0, rr, ring * 1.4, ring * 1.4 + Math.PI * 1.25);
       ctx.stroke();
     }
     ctx.restore();
+
+    if (e.hitFlash > 0) {
+      ctx.save();
+      ctx.globalAlpha = e.hitFlash;
+      ctx.fillStyle = "#ff9fb0";
+      ctx.font = "700 9.5px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText("BLOCKED", e.x, e.y - e.r * 0.65 - (1 - e.hitFlash) * 10);
+      ctx.restore();
+    }
   }
   ctx.restore();
 }

@@ -550,6 +550,24 @@ function update(dt) {
   player.x += player.vx * dt;
   player.y += player.vy * dt;
 
+  // Gentle receding moon-tide eddy current pull in Level 2
+  if (getCurrentLevel().moonTideEddiesEnabled && !tutorialOpen && gameOutcome === null && transitionTimer <= 0) {
+    const eddies = [
+      { x: 565, y: 540, r: 95, strength: 68 },
+      { x: 725, y: 530, r: 95, strength: -68 },
+    ];
+    for (const e of eddies) {
+      const dx = player.x - e.x;
+      const dy = player.y - e.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 8 && dist < e.r) {
+        const pull = (1 - dist / e.r) * e.strength * dt;
+        player.x += (-dy / dist) * pull;
+        player.y += (dx / dist) * pull;
+      }
+    }
+  }
+
   // Keep player inside canvas / gameplay boundaries
   player.x = Math.max(PLAY_BOUNDS.minX, Math.min(PLAY_BOUNDS.maxX, player.x));
   player.y = Math.max(PLAY_BOUNDS.minY, Math.min(PLAY_BOUNDS.maxY, player.y));
@@ -609,8 +627,8 @@ function update(dt) {
         zone.status = "STABILIZING";
       }
     } else {
-      // Unmatched state lets kiln temperature drift upward; incorrect matches increase risk
-      const driftRate = (i === 0 ? 14 : 18) + overheatRisk * 10;
+      // Unmatched state lets kiln temperature drift upward; incorrect matches & Level 2 multiply risk
+      const driftRate = ((i === 0 ? 14 : 18) + overheatRisk * 10) * getCurrentLevel().driftMultiplier;
       zone.temp = Math.min(920, zone.temp + driftRate * dt);
       if (zone.temp >= 760) {
         zone.status = "OVERHEAT";
@@ -2101,6 +2119,35 @@ function drawTransitionOverlay() {
   ctx.restore();
 }
 
+function drawMoonTideEddies() {
+  if (!getCurrentLevel().moonTideEddiesEnabled) return;
+
+  const eddies = [
+    { x: 565, y: 540, r: 44, dir: 1 },
+    { x: 725, y: 530, r: 44, dir: -1 },
+  ];
+
+  ctx.save();
+  for (const e of eddies) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.scale(1, 0.56);
+    ctx.rotate(elapsedTime * 2.2 * e.dir);
+
+    for (let ring = 0; ring < 3; ring++) {
+      const rr = e.r - ring * 11;
+      ctx.strokeStyle =
+        ring === 0 ? "rgba(130, 250, 255, 0.62)" : "rgba(70, 210, 240, 0.42)";
+      ctx.lineWidth = ring === 0 ? 2.4 : 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, rr, ring * 1.4, ring * 1.4 + Math.PI * 1.25);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
@@ -2108,6 +2155,7 @@ function render() {
   drawHorizonAndCliffs();
   drawSurroundingStructures();
   drawTidepools();
+  drawMoonTideEddies();
   drawSteppingStones();
   drawKilnZones();
   drawConnectingElements();

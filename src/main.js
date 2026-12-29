@@ -185,9 +185,45 @@ const player = {
   vy: 0,
   radius: 14,
   speed: 260,
+  dashSpeed: 720,
+  dashDuration: 0.22,
+  dashTimer: 0,
+  dashDirX: 0,
+  dashDirY: -1,
+  dashDeniedTimer: 0,
   accel: 12,
   facingAngle: -Math.PI / 2,
 };
+
+function triggerDash() {
+  if (player.dashTimer > 0) return;
+
+  if (!consumeDashBattery()) {
+    player.dashDeniedTimer = 0.5;
+    return;
+  }
+
+  let dirX = 0;
+  let dirY = 0;
+  if (input.keys.has("ArrowLeft") || input.keys.has("KeyA")) dirX -= 1;
+  if (input.keys.has("ArrowRight") || input.keys.has("KeyD")) dirX += 1;
+  if (input.keys.has("ArrowUp") || input.keys.has("KeyW")) dirY -= 1;
+  if (input.keys.has("ArrowDown") || input.keys.has("KeyS")) dirY += 1;
+
+  if (dirX !== 0 || dirY !== 0) {
+    const len = Math.hypot(dirX, dirY);
+    dirX /= len;
+    dirY /= len;
+  } else {
+    dirX = Math.cos(player.facingAngle);
+    dirY = Math.sin(player.facingAngle);
+  }
+
+  player.dashDirX = dirX;
+  player.dashDirY = dirY;
+  player.facingAngle = Math.atan2(dirY, dirX);
+  player.dashTimer = player.dashDuration;
+}
 
 const PLAY_BOUNDS = {
   minX: player.radius + 16,
@@ -286,6 +322,8 @@ function bindEvents() {
         advanceMatchSequence();
       } else if (event.code === "KeyR") {
         resetSystem();
+      } else if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
+        triggerDash();
       } else if (event.code === "KeyE" || event.code === "Space") {
         // If player is close to a node, prioritize that node; otherwise use active node
         let targetIndex = activeNodeIndex;
@@ -381,11 +419,21 @@ function update(dt) {
     player.facingAngle = Math.atan2(moveY, moveX);
   }
 
-  const targetVx = moveX * player.speed;
-  const targetVy = moveY * player.speed;
-  const blend = 1 - Math.exp(-player.accel * dt);
-  player.vx += (targetVx - player.vx) * blend;
-  player.vy += (targetVy - player.vy) * blend;
+  if (player.dashDeniedTimer > 0) {
+    player.dashDeniedTimer = Math.max(0, player.dashDeniedTimer - dt);
+  }
+
+  if (player.dashTimer > 0) {
+    player.dashTimer = Math.max(0, player.dashTimer - dt);
+    player.vx = player.dashDirX * player.dashSpeed;
+    player.vy = player.dashDirY * player.dashSpeed;
+  } else {
+    const targetVx = moveX * player.speed;
+    const targetVy = moveY * player.speed;
+    const blend = 1 - Math.exp(-player.accel * dt);
+    player.vx += (targetVx - player.vx) * blend;
+    player.vy += (targetVy - player.vy) * blend;
+  }
 
   player.x += player.vx * dt;
   player.y += player.vy * dt;
@@ -1564,19 +1612,33 @@ function drawDualBatteryGauge() {
 
   ctx.save();
   ctx.fillStyle = "rgba(6, 11, 22, 0.72)";
-  ctx.strokeStyle = "rgba(120, 195, 235, 0.28)";
-  ctx.lineWidth = 1;
+  ctx.strokeStyle =
+    player.dashDeniedTimer > 0 ? "#ff637d" : "rgba(120, 195, 235, 0.28)";
+  ctx.lineWidth = player.dashDeniedTimer > 0 ? 2 : 1;
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, 10);
   ctx.fill();
   ctx.stroke();
 
   // Header label
-  ctx.fillStyle = hasDashCharge() ? "#6ff5e0" : "rgba(255, 180, 84, 0.85)";
+  ctx.fillStyle =
+    player.dashDeniedTimer > 0
+      ? "#ff637d"
+      : hasDashCharge()
+        ? "#6ff5e0"
+        : "rgba(255, 180, 84, 0.85)";
   ctx.font = "700 9.5px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  ctx.fillText(hasDashCharge() ? "⚡ DASH CELLS • READY" : "⚡ DASH CELLS • CHARGING", x + 12, y + 7);
+  ctx.fillText(
+    player.dashDeniedTimer > 0
+      ? "⚡ LOW ENERGY • CANNOT DASH"
+      : hasDashCharge()
+        ? "⚡ DASH (SHIFT) • READY"
+        : "⚡ DASH (SHIFT) • CHARGING",
+    x + 12,
+    y + 7
+  );
 
   // Two separate battery bars
   const barW = 110;

@@ -86,6 +86,17 @@ const fragileCores = [
   { id: "CORE 3", x: 770, y: 482, temp: 495, warnTemp: 640, meltThreshold: 760, status: "STABLE", melted: false, kilnLink: 1 },
 ];
 
+const LEVEL_1 = {
+  number: 1,
+  name: "SHELTERED COVE",
+  subtitle: "LEVEL 1 • CALM TIDEPOOL (NO EDDIES)",
+  moonTideEddiesEnabled: false,
+  targetMatchesToClear: 3,
+};
+
+let matchesCompleted = 0;
+let levelComplete = false;
+
 let overheatRisk = 0;
 
 function resetSystem() {
@@ -103,6 +114,9 @@ function resetSystem() {
   }
 
   overheatRisk = 0;
+  matchesCompleted = 0;
+  levelComplete = false;
+  sequenceIndex = 0;
   matchState.status = "idle";
   matchState.unlocked = false;
   matchState.feedbackTimer = 0;
@@ -153,7 +167,12 @@ function checkFilamentMatch() {
 }
 
 function advanceMatchSequence() {
-  if (!matchState.unlocked) return;
+  if (!matchState.unlocked || levelComplete) return;
+  matchesCompleted += 1;
+  if (matchesCompleted >= LEVEL_1.targetMatchesToClear) {
+    levelComplete = true;
+    return;
+  }
   sequenceIndex = (sequenceIndex + 1) % MATCH_SEQUENCES.length;
   matchState.status = "idle";
   matchState.unlocked = false;
@@ -1392,9 +1411,13 @@ function drawHudTitle() {
   ctx.textBaseline = "top";
   ctx.fillText("HALCYON PYROMETER", 34, 22);
 
-  ctx.fillStyle = "rgba(130, 215, 235, 0.68)";
-  ctx.font = "400 11px system-ui, -apple-system, sans-serif";
-  ctx.fillText("SHELTERED COVE • TIDEPOOL SECTOR", 34, 44);
+  ctx.fillStyle = "rgba(130, 215, 235, 0.72)";
+  ctx.font = "400 10.5px system-ui, -apple-system, sans-serif";
+  ctx.fillText(
+    `${LEVEL_1.subtitle}  •  MATCHES: ${matchesCompleted}/${LEVEL_1.targetMatchesToClear}`,
+    34,
+    44
+  );
 
   // Center: target filament match & status
   const target = getTargetColors();
@@ -1422,8 +1445,25 @@ function drawHudTitle() {
   ctx.fillStyle = "rgba(232, 244, 255, 0.9)";
   ctx.fillText(`B: ${target.b.name}`, LOGICAL_WIDTH / 2 + 29, pillY);
 
-  // Match feedback banner
-  if (matchState.status === "success" || (matchState.status === "fail" && matchState.feedbackTimer > 0)) {
+  // Level 1 Complete or Match feedback banner
+  if (levelComplete) {
+    const bannerW = 470;
+    const bannerX = (LOGICAL_WIDTH - bannerW) / 2;
+    const bannerY = 82;
+    ctx.fillStyle = "rgba(14, 68, 56, 0.92)";
+    ctx.strokeStyle = "#4dffb5";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bannerX, bannerY, bannerW, 38, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#b8ffe0";
+    ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("LEVEL 1 COMPLETE — COVE STABILIZED (PRESS R TO REPLAY)", LOGICAL_WIDTH / 2, bannerY + 19);
+  } else if (matchState.status === "success" || (matchState.status === "fail" && matchState.feedbackTimer > 0)) {
     const isOk = matchState.status === "success";
     const bannerW = isOk ? 430 : 340;
     const bannerX = (LOGICAL_WIDTH - bannerW) / 2;
